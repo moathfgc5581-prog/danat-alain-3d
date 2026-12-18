@@ -262,123 +262,110 @@ const rwX0=stairX0;                                       // kept for downstream
 const dfX0=rwX0-8.54;
 platform(dfX0,rwX0,CY-3.05,CY+3.05,DF_H,'dance floor');
 
-// ---------- kosha (detailed, from reference photos) ----------
+// ---------- kosha: 7-panel stepped gold-leaf backdrop (client's approved design) ----------
 {
   const tmp=new THREE.Object3D(); const r=rnd(77);
-  const SURF=ST_H, BX=stX1-.15;               // stage top, backdrop face x
-  const BH=4.0;                                // backdrop height above stage
+  const SURF=ST_H;                               // stage top
   const kosha=new THREE.Group(); kosha.name='kosha'; scene.add(kosha);
   const put=(geo,mat,x,y,z,ry=0)=>{const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.rotation.y=ry; kosha.add(m); return m;};
 
-  // ===== 1. teak lattice screen: real slats, 3 sections =====
-  const teak=M({color:0x99552a,roughness:.6});
-  const teakDark=M({color:0x6a3714,roughness:.65});
-  const LW=5.0, secW=LW/3, LD=.12;
-  // warm back-glow panel behind the lattice
-  const glowTex=tex(256,256,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h*.62,10,w/2,h*.55,w*.75); gr.addColorStop(0,'#f0b56a'); gr.addColorStop(.5,'#9a5426'); gr.addColorStop(1,'#2a1206'); g.fillStyle=gr; g.fillRect(0,0,w,h);});
-  const glow=new THREE.Mesh(new THREE.PlaneGeometry(LW,BH),new THREE.MeshBasicMaterial({map:glowTex}));
-  glow.rotation.y=-Math.PI/2; glow.position.set(BX+.1,SURF+BH/2,CY); kosha.add(glow);
-  // horizontal slats (instanced): 3.5 cm thick, 9 cm deep, every 11 cm
-  const slatGeo=new THREE.BoxGeometry(.09,.035,secW-.06);
-  const nSl=Math.floor((BH-.1)/.11);
-  const slats=new THREE.InstancedMesh(slatGeo,teak,nSl*3); let ns=0;
-  for(let s=0;s<3;s++){const zc=CY-LW/2+secW*(s+.5);
-    for(let i=0;i<nSl;i++){ tmp.position.set(BX-.02,SURF+.08+i*.11,zc); tmp.rotation.set(0,0,0); tmp.scale.set(1,1,1); tmp.updateMatrix(); slats.setMatrixAt(ns++,tmp.matrix);} }
-  kosha.add(slats);
-  // vertical mullions every ~33 cm, thicker frames per section, lower rail
-  const vm=new THREE.BoxGeometry(LD,BH,.035);
-  const nV=5;
-  const mull=new THREE.InstancedMesh(vm,teakDark,3*(nV+1)); let nm=0;
-  for(let s=0;s<3;s++){const z0=CY-LW/2+secW*s;
-    for(let k=0;k<=nV;k++){tmp.position.set(BX-.03,SURF+BH/2,z0+.03+k*(secW-.06)/nV); tmp.updateMatrix(); mull.setMatrixAt(nm++,tmp.matrix);} }
-  kosha.add(mull);
-  for(let s=0;s<=3;s++) put(new THREE.BoxGeometry(.16,BH+.06,.09),teak,BX-.03,SURF+BH/2,CY-LW/2+secW*s);
-  put(new THREE.BoxGeometry(.16,.09,LW+.1),teak,BX-.03,SURF+BH,CY);
-  put(new THREE.BoxGeometry(.16,.09,LW+.1),teak,BX-.03,SURF+.045,CY);
-  put(new THREE.BoxGeometry(.15,.07,LW),teak,BX-.03,SURF+BH*.2,CY);
+  // ===== 1. the 7 panels — widths/heights/depths from the approved fabrication plan =====
+  // depth = distance of the panel's front face from the stage's BACK edge (the wall side, x = stX1)
+  const PANELS=[
+    {code:'A', w:2.60, h:3.10, depth:.10},
+    {code:'B', w:1.20, h:3.70, depth:.50},
+    {code:'C', w:0.60, h:4.00, depth:.80},
+    {code:'D', w:3.20, h:4.40, depth:.95},
+    {code:'E', w:0.60, h:4.00, depth:.80},
+    {code:'F', w:1.20, h:3.70, depth:.50},
+    {code:'G', w:2.60, h:3.10, depth:.10},
+  ];
+  const totalW=PANELS.reduce((s,p)=>s+p.w,0);
+  const PT=.06;                                  // panel slab thickness
+  const goldFoil=tex(512,512,(g,w,h)=>{
+    const gr=g.createLinearGradient(0,0,w,h); gr.addColorStop(0,'#caa133'); gr.addColorStop(.45,'#f3d27a'); gr.addColorStop(.6,'#b8862a'); gr.addColorStop(1,'#8a661f');
+    g.fillStyle=gr; g.fillRect(0,0,w,h); const rr=rnd(4);
+    for(let i=0;i<2200;i++){const x=rr()*w,y=rr()*h,s=4+rr()*30; g.fillStyle=`rgba(${120+rr()*90|0},${90+rr()*60|0},${20+rr()*30|0},${.05+rr()*.12})`; g.save(); g.translate(x,y); g.rotate(rr()*6); g.fillRect(-s/2,-s*.12,s,s*.24); g.restore();}
+    for(let i=0;i<500;i++){g.fillStyle=`rgba(255,235,180,${.04+rr()*.1})`; g.beginPath(); g.arc(rr()*w,rr()*h,2+rr()*6,0,7); g.fill();}
+  });
+  let panelZ=[]; { let z=CY-totalW/2;
+    for(const p of PANELS){ panelZ.push(z+p.w/2); z+=p.w; } }
+  const panelMeshes={};
+  PANELS.forEach((p,i)=>{
+    const frontX=stX1-p.depth;                                 // front (gold) face position
+    const cx=frontX+PT/2;                                      // box centre (slab extends toward the wall)
+    const panel=new THREE.Mesh(new THREE.BoxGeometry(PT,p.h,p.w-.015),
+      M({map:withRepeat(goldFoil,1,p.h/2),roughness:.32,metalness:.82,color:0xffffff}));
+    panel.position.set(cx,SURF+p.h/2,panelZ[i]);
+    kosha.add(panel); panelMeshes[p.code]=panel;
+    // thin dark reveal line between panels so each reads as its own leaf
+  });
 
-  // ===== 2. upholstered side panels with dark reveals, gently curving =====
-  const linen=tex(256,1024,(g,w,h)=>{g.fillStyle='#cbbca2'; g.fillRect(0,0,w,h);
-    for(let i=0;i<9000;i++){g.fillStyle=`rgba(${170+r()*50|0},${160+r()*45|0},${140+r()*35|0},.22)`; g.fillRect(r()*w,r()*h,1+r()*3,1);} 
-    for(let y=0;y<h;y+=3){g.fillStyle='rgba(255,255,255,.035)'; g.fillRect(0,y,w,1);} });
-  const pMat=M({map:linen,roughness:.97});
-  const reveal=M({color:0x22201c,roughness:.6,metalness:.3});
-  const PW=.92, NP=5, PT=.06, split=.85;
-  const scTex=tex(128,256,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h*1.02,4,w/2,h*.9,h*.95); gr.addColorStop(0,'rgba(255,180,100,.45)'); gr.addColorStop(.35,'rgba(255,170,90,.16)'); gr.addColorStop(1,'rgba(255,170,90,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h);});
-  const scallopMat=new THREE.MeshBasicMaterial({map:scTex,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false});
-  for(const sgn of [-1,1]){
-    let zEdge=CY+sgn*(LW/2+.04), xEdge=BX;
-    for(let k=0;k<NP;k++){
-      const ang=sgn*(.06+.045*k);                      // each panel turns a little more toward the guests
-      const dz=Math.cos(ang)*PW, dx=-Math.abs(Math.sin(ang))*PW;
-      const zc=zEdge+sgn*dz/2, xc=xEdge+dx/2;
-      const ry=-sgn*ang;
-      const grp=new THREE.Group(); grp.position.set(xc,SURF,zc); grp.rotation.y=ry; kosha.add(grp);
-      const up=new THREE.Mesh(new THREE.BoxGeometry(PT,BH-split-.03,PW-.025),pMat); up.position.set(0,split+.015+(BH-split-.03)/2,0); grp.add(up);
-      const lo=new THREE.Mesh(new THREE.BoxGeometry(PT,split-.015,PW-.025),pMat); lo.position.set(0,(split-.015)/2,0); grp.add(lo);
-      const rv=new THREE.Mesh(new THREE.BoxGeometry(PT-.01,BH,.022),reveal); rv.position.set(.004,BH/2,sgn*(PW/2)); grp.add(rv);
-      const rh=new THREE.Mesh(new THREE.BoxGeometry(PT-.01,.025,PW),reveal); rh.position.set(.004,split,0); grp.add(rh);
-      const cap=new THREE.Mesh(new THREE.BoxGeometry(PT+.01,.02,PW),reveal); cap.position.set(0,BH,0); grp.add(cap);
-      // uplight scallop
-      const sc=new THREE.Mesh(new THREE.PlaneGeometry(PW-.05,BH*.85),scallopMat); sc.rotation.y=-Math.PI/2; sc.position.set(-PT/2-.006,BH*.85/2,0); grp.add(sc);
-      zEdge+=sgn*dz; xEdge+=dx;
-    }
+  // warm up-lights in the gaps between panels (the stepped depth + backlight look from the reference photo)
+  for(let i=0;i<PANELS.length-1;i++){
+    const zc=(panelZ[i]+panelZ[i+1])/2;
+    const depthHere=Math.max(PANELS[i].depth,PANELS[i+1].depth);
+    const lx=stX1-depthHere-.15;
+    const pl=new THREE.PointLight(0xffb15c,6,4.2,2); pl.position.set(lx,SURF+.35,zc); kosha.add(pl);
   }
-  for(const dz of [-4.6,4.6]){const sp=new THREE.SpotLight(0xffc98a,10,8,.9,.9,1.5); sp.position.set(BX-2.2,SURF+.2,CY+dz); sp.target.position.set(BX,SURF+2.2,CY+dz); kosha.add(sp,sp.target);}
-  const lsp=new THREE.SpotLight(0xffd29a,18,7,.7,.8,1.5); lsp.position.set(BX-1.6,SURF+.1,CY); lsp.target.position.set(BX,SURF+2.6,CY); kosha.add(lsp,lsp.target);
+  // one broad warm spot grazing the tall centre panel, like the ceiling spot in the reference photo
+  { const sp=new THREE.SpotLight(0xffd9a0,22,9,.5,.75,1.4); sp.position.set(stX1-1.2,SURF+6.0,CY); sp.target.position.set(stX1-PANELS[3].depth,SURF+PANELS[3].h*.8,CY); kosha.add(sp,sp.target); }
 
-  // ===== 3. white upholstered bench on timber pedestals =====
+  // ===== 2. dense white/cream floral masses cascading up each side (orchids, per the approved note) =====
+  const bloom=new THREE.IcosahedronGeometry(1,2); {const p=bloom.attributes.position; const v=new THREE.Vector3();
+    for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i); const n=Math.sin(v.x*11)*Math.sin(v.y*13)*Math.sin(v.z*12); v.multiplyScalar(1+.1*n+.04*(Math.random()-.5)); p.setXYZ(i,v.x,v.y,v.z);} bloom.computeVertexNormals();}
+  const NF=4200; const fMat=M({color:0xffffff,roughness:.85,emissive:0x2a2418,emissiveIntensity:.12});
+  const fl=new THREE.InstancedMesh(bloom,fMat,NF); let nf=0; const col=new THREE.Color();
+  const addH=(x,y,z,rad)=>{if(nf>=NF)return; tmp.position.set(x,y,z); tmp.rotation.set(r()*6,r()*6,r()*6); tmp.scale.set(rad,rad*.82,rad); tmp.updateMatrix(); fl.setMatrixAt(nf,tmp.matrix); col.setHSL(.11+r()*.03,.08+r()*.12,.90+r()*.08); fl.setColorAt(nf++,col);};
+  // height profile: low behind the sofa, cresting beside it (flanking panels B/C), easing off toward the far edge (A/G)
+  const heightAt=(dz)=>{const a=Math.min(1,Math.abs(dz)/(totalW/2)); return .35+1.25*Math.exp(-Math.pow((a-.38)/.3,2));};
+  const frontAt=(dz)=>{ // how far in front of the panels the mass reaches, at this position along the wall
+    let z0=-totalW/2, depth=PANELS[0].depth;
+    for(const p of PANELS){ const z1=z0+p.w; if(dz>=z0 && dz<z1){depth=p.depth; break;} z0=z1; }
+    return stX1-depth;
+  };
+  const clampFront=(x)=>Math.max(x,stX0+.3);                  // never spill past the stage's own front edge
+  for(let i=0;i<NF;i++){
+    const dz=(r()*2-1)*(totalW/2-.3);
+    const hmax=heightAt(dz), fx=frontAt(dz);
+    const t=Math.pow(r(),.65); const y=SURF+.08+t*hmax;
+    const x=clampFront(fx-.08-r()*(.4-.15*t));
+    addH(x,y,CY+dz,.09+r()*.055);
+  }
+  fl.count=nf; fl.instanceColor.needsUpdate=true; kosha.add(fl);
+  const leafGeo=new THREE.SphereGeometry(1,8,6); leafGeo.scale(1,.18,.55);
+  const leaves=new THREE.InstancedMesh(leafGeo,M({color:0x56683f,roughness:.8}),320); let nl=0;
+  for(let i=0;i<320;i++){const dz=(r()*2-1)*(totalW/2-.3); const hmax=heightAt(dz), fx=frontAt(dz);
+    tmp.position.set(clampFront(fx-.1-r()*.3),SURF+.05+r()*hmax*.55,CY+dz); tmp.rotation.set(r()*1.2-.6,r()*6,r()*1.2-.6); tmp.scale.setScalar(.08+r()*.05); tmp.updateMatrix(); leaves.setMatrixAt(nl++,tmp.matrix);}
+  kosha.add(leaves);
+  // soft contact shadow under the florals and bench
+  const shTex=tex(256,256,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h/2,10,w/2,h/2,w/2); gr.addColorStop(0,'rgba(0,0,0,.4)'); gr.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h);});
+  const shMat=new THREE.MeshBasicMaterial({map:shTex,transparent:true,depthWrite:false});
+  { const sh=new THREE.Mesh(new THREE.PlaneGeometry(2.0,totalW+1),shMat); sh.rotation.x=-Math.PI/2; sh.position.set(stX1-.5,SURF+.004,CY); kosha.add(sh); }
+
+  // ===== 3. white upholstered bench on timber pedestals, centred in front of panel D =====
+  const dDepth=PANELS[3].depth; const BX=stX1-dDepth;           // front face of the centre panel
   const benchL=2.3, benchD=.62, bx=BX-1.05;
   const oak=M({color:0x8a5c33,roughness:.6});
   for(const dz of [-.62,.62]) put(new RoundedBoxGeometry(.5,.32,.38,3,.02),oak,bx,SURF+.16,CY+dz);
   put(new RoundedBoxGeometry(benchD,.16,benchL,4,.05),M({color:0xf6f2ea,roughness:.9}),bx,SURF+.4,CY);
   put(new RoundedBoxGeometry(benchD-.04,.05,benchL-.04,3,.02),M({color:0xfbf8f2,roughness:.95}),bx,SURF+.5,CY);
+  for(const dz of [-.78,.78]) put(new RoundedBoxGeometry(.18,.16,.4,2,.04),M({color:0xd9b98a,roughness:.85}),bx-.05,SURF+.58,CY+dz); // pillows
+  const lsp=new THREE.SpotLight(0xffd29a,16,7,.7,.8,1.5); lsp.position.set(BX-1.6,SURF+.1,CY); lsp.target.position.set(BX,SURF+2.6,CY); kosha.add(lsp,lsp.target);
 
-  // ===== 4. flowers: hydrangea heads (bumpy florets) + cream roses + foliage =====
-  const hyd=new THREE.IcosahedronGeometry(1,3); {const p=hyd.attributes.position; const v=new THREE.Vector3();
-    for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i); const n=Math.sin(v.x*11)*Math.sin(v.y*13)*Math.sin(v.z*12); v.multiplyScalar(1+.09*n+.04*(Math.random()-.5)); p.setXYZ(i,v.x,v.y,v.z);} hyd.computeVertexNormals();}
-  const rose=new THREE.TorusKnotGeometry(.6,.35,48,8,2,3);
-  const NF=2200, NR=500;
-  const fMat=M({color:0xffffff,roughness:.85,emissive:0x2a2418,emissiveIntensity:.15});
-  const fl=new THREE.InstancedMesh(hyd,fMat,NF), ro=new THREE.InstancedMesh(rose,M({color:0xffffff,roughness:.7}),NR);
-  let nf=0, nr=0; const col=new THREE.Color();
-  const addH=(x,y,z,rad)=>{if(nf>=NF)return; tmp.position.set(x,y,z); tmp.rotation.set(r()*6,r()*6,r()*6); tmp.scale.set(rad,rad*.82,rad); tmp.updateMatrix(); fl.setMatrixAt(nf,tmp.matrix); col.setHSL(.1+r()*.04,.18+r()*.25,.84+r()*.1); fl.setColorAt(nf++,col);};
-  const addR=(x,y,z,rad)=>{if(nr>=NR)return; tmp.position.set(x,y,z); tmp.rotation.set(r()*6,r()*6,r()*6); tmp.scale.setScalar(rad); tmp.updateMatrix(); ro.setMatrixAt(nr,tmp.matrix); col.setHSL(.09+r()*.03,.35+r()*.2,.88+r()*.06); ro.setColorAt(nr++,col);};
-  // profile of the arrangement: tall behind the bench, sweeping down to the sides
-  const heightAt=(dz)=>{const a=Math.abs(dz); return a<1.5? 1.15-.15*(a/1.5) : Math.max(.22, 1.0-.32*(a-1.5));};
-  const depthAt=(dz)=>{const a=Math.abs(dz); return a<1.5? .75 : Math.max(.35,.75-.12*(a-1.5));};
-  for(let i=0;i<NF;i++){
-    const dz=(r()*2-1)*(r()<.55?1.6:3.6); const hmax=heightAt(dz), dmax=depthAt(dz);
-    const t=Math.pow(r(),.7); const y=SURF+.08+t*hmax; const x=BX-.18-r()*dmax*(1-.35*t);
-    addH(x,y,CY+dz,.085+r()*.05);
-  }
-  for(let i=0;i<NR;i++){const dz=(r()*2-1)*3.4; const y=SURF+.06+r()*heightAt(dz)*.9; const x=BX-.2-r()*depthAt(dz)-.05; addR(x,y,CY+dz,.045+r()*.02);}
-  // low front border around the bench feet
-  for(let i=0;i<220;i++){const sgn=r()<.5?-1:1; addH(bx-.1+r()*.45,SURF+.06+r()*.2,CY+sgn*(1.18+r()*.5),.07+r()*.04);}
-  fl.count=nf; ro.count=nr; fl.instanceColor.needsUpdate=true; ro.instanceColor.needsUpdate=true; kosha.add(fl,ro);
-  const leafGeo=new THREE.SphereGeometry(1,8,6); leafGeo.scale(1,.18,.55);
-  const leaves=new THREE.InstancedMesh(leafGeo,M({color:0x52643c,roughness:.8}),260); let nl=0;
-  for(let i=0;i<260;i++){const dz=(r()*2-1)*3.6; tmp.position.set(BX-.15-r()*depthAt(dz)*.9,SURF+.05+r()*heightAt(dz)*.6,CY+dz); tmp.rotation.set(r()*1.2-.6,r()*6,r()*1.2-.6); tmp.scale.setScalar(.08+r()*.05); tmp.updateMatrix(); leaves.setMatrixAt(nl++,tmp.matrix);} 
-  kosha.add(leaves);
-  // soft contact shadow under bench and flowers
-  const shTex=tex(256,256,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h/2,10,w/2,h/2,w/2); gr.addColorStop(0,'rgba(0,0,0,.45)'); gr.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h);});
-  const shMat=new THREE.MeshBasicMaterial({map:shTex,transparent:true,depthWrite:false});
-  for(const [w,d,x,z] of [[1.4,2.8,bx,CY],[1.4,7.6,BX-.45,CY]]){const sh=new THREE.Mesh(new THREE.PlaneGeometry(w,d),shMat); sh.rotation.x=-Math.PI/2; sh.position.set(x,SURF+.004,z); kosha.add(sh);}
-
-  // ===== 5. sculpted floor lamps with linen drum shades =====
+  // ===== 4. sculpted floor lamps with linen drum shades, tucked beside the outer flower masses =====
   const plaster=M({color:0xe9e3d8,roughness:.95});
   const lampPts=[]; for(let i=0;i<=20;i++){const t=i/20; lampPts.push(new THREE.Vector2(.2-.1*t+.02*Math.sin(t*Math.PI), t*1.25));}
   const baseGeo=new THREE.LatheGeometry(lampPts,40);
   const shadeMat=M({color:0xf7ecda,roughness:.95,emissive:0xffcf8c,emissiveIntensity:.75,side:THREE.DoubleSide,transparent:true,opacity:.97});
   for(const sgn of [-1,1]){
-    const lx=BX-.75, lz=CY+sgn*3.05;
+    const lz=CY+sgn*(totalW/2-.6), lx=(stX1-PANELS[0].depth)-.7;
     put(baseGeo,plaster,lx,SURF,lz);
     put(new THREE.CylinderGeometry(.012,.012,.25,8),M({color:0x8a8070,metalness:.6,roughness:.4}),lx,SURF+1.35,lz);
     put(new THREE.CylinderGeometry(.22,.3,.42,40,1,true),shadeMat,lx,SURF+1.5,lz);
     const bulb=new THREE.Mesh(new THREE.SphereGeometry(.05,12,8),new THREE.MeshBasicMaterial({color:0xfff1d0})); bulb.position.set(lx,SURF+1.42,lz); kosha.add(bulb);
     const pl=new THREE.PointLight(0xffcf90,5,5,1.8); pl.position.set(lx,SURF+1.45,lz); kosha.add(pl);
   }
-  const fp=new THREE.PointLight(0xffe3bf,4,6,1.6); fp.position.set(BX-2.4,SURF+2.4,CY); kosha.add(fp);
 }
 const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
 // ---------- 4 T-truss towers (black truss clothing), one per hall corner, replacing the box truss over the dance floor ----------
@@ -816,7 +803,7 @@ const views={
   table:{pos:[5.0,1.25,4.3],tgt:[6.6,.74,5.55]},
   dance:{pos:[2.2,2.1,9.6],tgt:[9.2,1.8,16.6]},
   truss:{pos:[4.6,2.0,4.6],tgt:[1.1,4.3,1.1]},
-  kosha:{pos:[W-1.4,2.3,16.17],tgt:[0,1.4,16.17]},
+  kosha:{pos:[13.8,2.3,16.17],tgt:[0,1.4,16.17]},
   koshaClose:{pos:[11.2,1.75,14.0],tgt:[17.3,1.9,16.4]},
   top:{pos:[W/2,40,L/2+0.01],tgt:[W/2,0,L/2]},
   corner:{pos:[W-3.6,3.0,L-2.6],tgt:[W*0.35,1.4,L*0.35]},
