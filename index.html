@@ -268,6 +268,7 @@ platform(dfX0,rwX0,CY-3.05,CY+3.05,DF_H,'dance floor');
   const SURF=ST_H;                               // stage top
   const kosha=new THREE.Group(); kosha.name='kosha'; scene.add(kosha);
   const put=(geo,mat,x,y,z,ry=0)=>{const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.rotation.y=ry; kosha.add(m); return m;};
+  const keepLight=(l)=>{l.userData.keep=true; return l;};  // dedicated kosha accent lights: always on, independent of the truss programs
 
   // ===== 1. the 7 panels — widths/heights/depths from the approved fabrication plan =====
   // depth = distance of the panel's front face from the stage's BACK edge (the wall side, x = stX1)
@@ -306,37 +307,46 @@ platform(dfX0,rwX0,CY-3.05,CY+3.05,DF_H,'dance floor');
     const zc=(panelZ[i]+panelZ[i+1])/2;
     const depthHere=Math.max(PANELS[i].depth,PANELS[i+1].depth);
     const lx=stX1-depthHere-.15;
-    const pl=new THREE.PointLight(0xffb15c,6,4.2,2); pl.position.set(lx,SURF+.35,zc); kosha.add(pl);
+    const pl=keepLight(new THREE.PointLight(0xffb15c,14,5.5,1.7)); pl.position.set(lx,SURF+.35,zc); kosha.add(pl);
   }
   // one broad warm spot grazing the tall centre panel, like the ceiling spot in the reference photo
-  { const sp=new THREE.SpotLight(0xffd9a0,22,9,.5,.75,1.4); sp.position.set(stX1-1.2,SURF+6.0,CY); sp.target.position.set(stX1-PANELS[3].depth,SURF+PANELS[3].h*.8,CY); kosha.add(sp,sp.target); }
+  { const sp=keepLight(new THREE.SpotLight(0xffd9a0,38,11,.55,.7,1.3)); sp.position.set(stX1-1.2,SURF+6.0,CY); sp.target.position.set(stX1-PANELS[3].depth,SURF+PANELS[3].h*.8,CY); kosha.add(sp,sp.target); }
+  // two softer fill spots so the end panels (A/G) read gold too, not just the centre
+  for(const sgn of [-1,1]){ const fp=keepLight(new THREE.SpotLight(0xffcf96,20,9,.6,.75,1.3)); fp.position.set(stX1-.8,SURF+4.2,CY+sgn*(totalW/2-1.0)); fp.target.position.set(stX1-.1,SURF+2.2,CY+sgn*(totalW/2-1.0)); kosha.add(fp,fp.target); }
 
-  // ===== 2. dense white/cream floral masses cascading up each side (orchids, per the approved note) =====
-  const bloom=new THREE.IcosahedronGeometry(1,2); {const p=bloom.attributes.position; const v=new THREE.Vector3();
-    for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i); const n=Math.sin(v.x*11)*Math.sin(v.y*13)*Math.sin(v.z*12); v.multiplyScalar(1+.1*n+.04*(Math.random()-.5)); p.setXYZ(i,v.x,v.y,v.z);} bloom.computeVertexNormals();}
-  const NF=4200; const fMat=M({color:0xffffff,roughness:.85,emissive:0x2a2418,emissiveIntensity:.12});
+  // ===== 2. two compact white hydrangea-style floral clusters flanking the bench (not a continuous ridge) =====
+  const bloom=new THREE.IcosahedronGeometry(1,3); {const p=bloom.attributes.position; const v=new THREE.Vector3();
+    for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i); const n=Math.sin(v.x*7)*Math.sin(v.y*8)*Math.sin(v.z*7); v.multiplyScalar(1+.045*n); p.setXYZ(i,v.x,v.y,v.z);} bloom.computeVertexNormals();}
+  const NF=2600; const fMat=M({color:0xffffff,roughness:.75,emissive:0x1f1a12,emissiveIntensity:.08});
   const fl=new THREE.InstancedMesh(bloom,fMat,NF); let nf=0; const col=new THREE.Color();
-  const addH=(x,y,z,rad)=>{if(nf>=NF)return; tmp.position.set(x,y,z); tmp.rotation.set(r()*6,r()*6,r()*6); tmp.scale.set(rad,rad*.82,rad); tmp.updateMatrix(); fl.setMatrixAt(nf,tmp.matrix); col.setHSL(.11+r()*.03,.08+r()*.12,.90+r()*.08); fl.setColorAt(nf++,col);};
-  // height profile: low behind the sofa, cresting beside it (flanking panels B/C), easing off toward the far edge (A/G)
-  const heightAt=(dz)=>{const a=Math.min(1,Math.abs(dz)/(totalW/2)); return .35+1.25*Math.exp(-Math.pow((a-.38)/.3,2));};
+  const addH=(x,y,z,rad)=>{if(nf>=NF)return; tmp.position.set(x,y,z); tmp.rotation.set(r()*6,r()*6,r()*6); tmp.scale.set(rad,rad*.9,rad); tmp.updateMatrix(); fl.setMatrixAt(nf,tmp.matrix); col.setHSL(.11+r()*.025,.06+r()*.08,.92+r()*.06); fl.setColorAt(nf++,col);};
   const frontAt=(dz)=>{ // how far in front of the panels the mass reaches, at this position along the wall
     let z0=-totalW/2, depth=PANELS[0].depth;
     for(const p of PANELS){ const z1=z0+p.w; if(dz>=z0 && dz<z1){depth=p.depth; break;} z0=z1; }
     return stX1-depth;
   };
   const clampFront=(x)=>Math.max(x,stX0+.3);                  // never spill past the stage's own front edge
-  for(let i=0;i<NF;i++){
-    const dz=(r()*2-1)*(totalW/2-.3);
-    const hmax=heightAt(dz), fx=frontAt(dz);
-    const t=Math.pow(r(),.65); const y=SURF+.08+t*hmax;
-    const x=clampFront(fx-.08-r()*(.4-.15*t));
-    addH(x,y,CY+dz,.09+r()*.055);
-  }
+  // two round mounds, one each side of the bench, centred roughly over panels B/F — not a ridge across the whole wall
+  const mC=totalW*.21, mR=.85;                                // mound centre offset from CY, mound footprint radius
+  const mound=(sgn)=>{
+    for(let i=0;i<NF/2;i++){
+      const ang=r()*Math.PI*2, rr=Math.pow(r(),.6)*mR;        // denser toward the mound centre
+      const dz=sgn*mC+Math.cos(ang)*rr, dr=Math.sin(ang)*rr*.55;
+      const edge=1-Math.min(1,(rr/mR));                       // 1 at centre, 0 at the mound's own edge
+      const hmax=.55+.68*edge;                                 // compact dome, not a tall ridge
+      const t=Math.pow(r(),.6); const y=SURF+.08+t*hmax;
+      const fx=frontAt(dz);
+      const x=clampFront(fx-.1-dr*.35-r()*.1);
+      addH(x,y,CY+dz,.1+r()*.05);
+    }
+  };
+  mound(-1); mound(1);
   fl.count=nf; fl.instanceColor.needsUpdate=true; kosha.add(fl);
   const leafGeo=new THREE.SphereGeometry(1,8,6); leafGeo.scale(1,.18,.55);
-  const leaves=new THREE.InstancedMesh(leafGeo,M({color:0x56683f,roughness:.8}),320); let nl=0;
-  for(let i=0;i<320;i++){const dz=(r()*2-1)*(totalW/2-.3); const hmax=heightAt(dz), fx=frontAt(dz);
-    tmp.position.set(clampFront(fx-.1-r()*.3),SURF+.05+r()*hmax*.55,CY+dz); tmp.rotation.set(r()*1.2-.6,r()*6,r()*1.2-.6); tmp.scale.setScalar(.08+r()*.05); tmp.updateMatrix(); leaves.setMatrixAt(nl++,tmp.matrix);}
+  const leaves=new THREE.InstancedMesh(leafGeo,M({color:0x56683f,roughness:.8}),220); let nl=0;
+  for(let i=0;i<220;i++){const sgn=i%2?1:-1; const ang=r()*Math.PI*2, rr=Math.pow(r(),.6)*mR;
+    const dz=sgn*mC+Math.cos(ang)*rr, dr=Math.sin(ang)*rr*.55; const fx=frontAt(dz);
+    tmp.position.set(clampFront(fx-.14-dr*.35),SURF+.05+r()*.35,CY+dz); tmp.rotation.set(r()*1.2-.6,r()*6,r()*1.2-.6); tmp.scale.setScalar(.08+r()*.05); tmp.updateMatrix(); leaves.setMatrixAt(nl++,tmp.matrix);}
   kosha.add(leaves);
   // soft contact shadow under the florals and bench
   const shTex=tex(256,256,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h/2,10,w/2,h/2,w/2); gr.addColorStop(0,'rgba(0,0,0,.4)'); gr.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h);});
@@ -351,7 +361,7 @@ platform(dfX0,rwX0,CY-3.05,CY+3.05,DF_H,'dance floor');
   put(new RoundedBoxGeometry(benchD,.16,benchL,4,.05),M({color:0xf6f2ea,roughness:.9}),bx,SURF+.4,CY);
   put(new RoundedBoxGeometry(benchD-.04,.05,benchL-.04,3,.02),M({color:0xfbf8f2,roughness:.95}),bx,SURF+.5,CY);
   for(const dz of [-.78,.78]) put(new RoundedBoxGeometry(.18,.16,.4,2,.04),M({color:0xd9b98a,roughness:.85}),bx-.05,SURF+.58,CY+dz); // pillows
-  const lsp=new THREE.SpotLight(0xffd29a,16,7,.7,.8,1.5); lsp.position.set(BX-1.6,SURF+.1,CY); lsp.target.position.set(BX,SURF+2.6,CY); kosha.add(lsp,lsp.target);
+  const lsp=keepLight(new THREE.SpotLight(0xffd29a,16,7,.7,.8,1.5)); lsp.position.set(BX-1.6,SURF+.1,CY); lsp.target.position.set(BX,SURF+2.6,CY); kosha.add(lsp,lsp.target);
 
   // ===== 4. sculpted floor lamps with linen drum shades, tucked beside the outer flower masses =====
   const plaster=M({color:0xe9e3d8,roughness:.95});
@@ -364,7 +374,7 @@ platform(dfX0,rwX0,CY-3.05,CY+3.05,DF_H,'dance floor');
     put(new THREE.CylinderGeometry(.012,.012,.25,8),M({color:0x8a8070,metalness:.6,roughness:.4}),lx,SURF+1.35,lz);
     put(new THREE.CylinderGeometry(.22,.3,.42,40,1,true),shadeMat,lx,SURF+1.5,lz);
     const bulb=new THREE.Mesh(new THREE.SphereGeometry(.05,12,8),new THREE.MeshBasicMaterial({color:0xfff1d0})); bulb.position.set(lx,SURF+1.42,lz); kosha.add(bulb);
-    const pl=new THREE.PointLight(0xffcf90,5,5,1.8); pl.position.set(lx,SURF+1.45,lz); kosha.add(pl);
+    const pl=keepLight(new THREE.PointLight(0xffcf90,5,5,1.8)); pl.position.set(lx,SURF+1.45,lz); kosha.add(pl);
   }
 }
 const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
@@ -740,7 +750,7 @@ for(const x of [1.4,W-1.4]) for(let z=4;z<L;z+=8){const p=new THREE.PointLight(0
 {
   const off=[];
   scene.traverse(o=>{
-    if(o.isLight && !o.userData.truss) off.push(o);
+    if(o.isLight && !o.userData.truss && !o.userData.keep) off.push(o);
     const mats=o.material? (Array.isArray(o.material)?o.material:[o.material]) : [];
     for(const m of mats){
       if(m.userData && m.userData.keep) continue;
