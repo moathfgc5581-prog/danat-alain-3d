@@ -25,7 +25,7 @@
 <div id="loading">جاري بناء القاعة…</div>
 <div class="panel">
   <h1>قاعة دانات العين</h1>
-  <p>18.05 × 32.34 م · الارتفاع 6 م بالنص و4.8 م عند الأطراف. الستيج 60 سم، والرنوي والدانس فلور 10 سم، كلهم موكيت معارض أبيض. الكوشة على الستيج، و24 طاولة حجر بـ 240 كرسي، و4 تي تراس بلباس أسود بزوايا القاعة الأربعة (كل وحدة فيها 2 فريزنل، 2 بلندر، 2 موفينج هيد و2 واش). إضاءة القاعة مطفية، والضو بس من أجهزة التراس، وفي برامج إضاءة تحت.</p>
+  <p>18.05 × 32.34 م · الارتفاع 6 م بكل القاعة. الستيج 60 سم، والرنوي والدانس فلور 10 سم، كلهم موكيت معارض أبيض. الكوشة على الستيج، و24 طاولة حجر بـ 240 كرسي، و4 تي تراس بلباس أسود بزوايا القاعة الأربعة (كل وحدة فيها 2 فريزنل، 2 بلندر، 2 موفينج هيد و2 واش). إضاءة القاعة مطفية، والضو بس من أجهزة التراس، وفي برامج إضاءة تحت.</p>
   <div class="views">
     <button data-v="guest" class="on">من باب الضيوف</button>
     <button data-v="kosha">من جهة الكوشة</button>
@@ -63,8 +63,8 @@ const mergeGeometries=(arr)=>mg0(arr.map(g=>g.index?g.toNonIndexed():g));
 
 // ---------- dimensions (metres, from floor plan) ----------
 const W = 18.05, L = 32.34;          // hall width (x) and length (z)
-const HS = 4.8;                      // soffit / perimeter ceiling height
-const HV = 6.0;                      // vault crown height
+const HS = 6.0;                      // ceiling height (flat, 6 m everywhere -- the one figure the client actually gave)
+const HV = 6.0;                      // kept equal to HS: there is no real vault, the soffit/vault split was never confirmed
 const SOF = 2.4;                     // soffit band width
 const BAYS = [[0,3.4],[3.95,9.83],[10.38,16.26],[16.81,22.66],[23.21,28.91],[29.46,L]];
 const PIL = [[3.4,3.95],[9.83,10.38],[16.26,16.81],[22.66,23.21],[28.91,29.46]];
