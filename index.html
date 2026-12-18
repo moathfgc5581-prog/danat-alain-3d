@@ -246,17 +246,21 @@ function platform(x0,x1,z0,z1,h,name){
     const t=new THREE.Mesh(new THREE.BoxGeometry(ww+.01,.03,dd+.01),trim); t.position.set(x,h+.005,z); g.add(t);}
   return g;
 }
-const ST_H=.6, RW_H=.1, DF_H=.1;
-const stX1=W-.5, stX0=stX1-2.44;                          // stage 14 x 2.44, 0.5 m off right wall
-platform(stX0,stX1,CY-7,CY+7,ST_H,'stage');
-const rwX0=stX0-3.66;                                     // runway 2.44 x 3.66
-platform(rwX0,stX0,CY-1.22,CY+1.22,RW_H,'runway');
-const dfX0=rwX0-6.1;                                      // dance floor 6.1 x 6.1
-platform(dfX0,rwX0,CY-3.05,CY+3.05,DF_H,'dance floor');
-// steps from the stage down to the runway (runway is level with the dance floor)
-for(const [i,top] of [[0,.433],[1,.267]]){const sd=.35;
+const ST_H=.6, LIS_H=.6, DF_H=.1;
+const stX1=W-.5, stX0=stX1-2.44;                          // stage 12.2 x 2.44, 0.5 m off right wall (h 0.60 m)
+platform(stX0,stX1,CY-6.1,CY+6.1,ST_H,'stage');
+// lisan (stage lip): a separate piece flush with the stage's front edge, same height as the stage, 3.20 x 1.22
+const lisX1=stX0, lisX0=lisX1-1.22;
+platform(lisX0,lisX1,CY-1.6,CY+1.6,LIS_H,'lisan');
+// 3 steps down from the lisan to the dance floor: 2.44 m wide, each 20 cm riser x 30 cm tread (0.90 m total depth)
+const stairX1=lisX0, stairX0=stairX1-.90;
+for(const [i,top] of [[0,.4],[1,.2]]){const sd=.30;
   const st=new THREE.Mesh(new THREE.BoxGeometry(sd,top,2.44),[skirt,skirt,carpetTop(sd,2.44),skirt,skirt,skirt]);
-  st.position.set(stX0-sd/2-i*sd,top/2,CY); scene.add(st);}
+  st.position.set(stairX1-sd/2-i*sd,top/2,CY); scene.add(st);}
+// dance floor: directly attached to the stairs (no runway gap), 6.10 x 8.54
+const rwX0=stairX0;                                       // kept for downstream code: the dance floor's near edge
+const dfX0=rwX0-8.54;
+platform(dfX0,rwX0,CY-3.05,CY+3.05,DF_H,'dance floor');
 
 // ---------- kosha (detailed, from reference photos) ----------
 {
