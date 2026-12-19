@@ -458,10 +458,31 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
   const boucleBump=noiseTex(12,'#909090','#404040',20000);
   boucleBump.repeat.set(3,3); const boucle=M({color:0xebe5da,roughness:1,bumpMap:boucleBump,bumpScale:.7});
 
-  // plan positions (cm) from the approved Figma layout; top side axis (1,1), bottom side axis (1,-1)
-  const TOP=[[250,270],[670,270],[1090,270],[1500,450],[540,570],[960,562],[250,700],[1335,769],[831,869],[540,1000],[1221,1071],[250,1130]];
-  const BOT=[[240,2901],[619,2941],[1086,2936],[1502,2759],[536,2605],[933,2664],[240,2482],[1331,2469],[847,2323],[536,2186],[1249,2135],[241,2060]];
-  const tables=[...TOP.map(p=>[p[0]/100,p[1]/100,1]),...BOT.map(p=>[p[0]/100,p[1]/100,-1])];
+  // plan positions + rotations (m, deg) read directly off the latest approved Figma frame
+  // (57:2, "Danat Al Ain – Groom's Layout (300 guests)" -- 31 tables, 10 seats each = 300),
+  // via each table rectangle's absoluteTransform, calibrated against the stage/dance-floor
+  // rectangles whose world position here is already known exactly. Each table carries its own
+  // angle -- the earlier uniform +/-45 deg guess (one shared rotation for a whole "side") is
+  // why the spacing/arrangement didn't match the plan; this is a 1:1 reproduction instead.
+  const D=(deg)=>-deg*Math.PI/180;
+  const TABLES=[
+    // "2 long columns beside the dance floor" (12 tables, ~105 deg)
+    [14.675,2.985,D(105)],[14.045,5.3425,D(105)],[13.4125,7.7,D(105)],
+    [11.05,2.985,D(105)],[10.42,5.3425,D(105)],[9.7875,7.7,D(105)],
+    [7.425,2.985,D(105)],[6.795,5.3425,D(105)],[6.1625,7.7,D(105)],
+    [3.8,2.985,D(105)],[3.17,5.3425,D(105)],[2.5375,7.7,D(105)],
+    // angled row, near side of the dance floor (4 + 1, 180 / ~90 deg)
+    [12.94,11.03,D(180)],[10.5,11.03,D(180)],[8.06,11.03,D(180)],[5.62,11.03,D(180)],
+    [3.7925,11.6475,D(90.3)],
+    // angled row, far side of the dance floor (4 + 1, 180 / ~90 deg)
+    [12.94,21.255,D(180)],[10.5,21.255,D(180)],[8.06,21.255,D(180)],[5.62,21.255,D(180)],
+    [3.7925,20.6475,D(89.7)],
+    // angled rows toward the stage (9 tables, ~75 deg)
+    [12.2875,24.585,D(75)],[12.92,26.9425,D(75)],[13.55,29.3,D(75)],
+    [8.6625,24.585,D(75)],[9.295,26.9425,D(75)],[9.925,29.3,D(75)],
+    [5.0375,24.585,D(75)],[5.67,26.9425,D(75)],[6.3,29.3,D(75)],
+  ];
+  const tables=TABLES;
 
   // table geometry -- mirrored glass top + gold trim edge, tapered mirrored/gold legs
   // (replaces the earlier stone-plaster table per the client's reference photo, "Table 104")
@@ -493,10 +514,8 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
     bolster:{geo:(()=>{const g=new THREE.CylinderGeometry(.1,.1,.5,28); g.rotateZ(Math.PI/2); return g;})(),mat:boucle,loc:[0,.79,-.2]},
   };
   const chairs=[], diners=[], centres=[];
-  const TABLE_ROT=(side)=> side>0? -Math.PI/4 : Math.PI/4;   // long axis (1,1) / (1,-1) in plan
   let ti=0;
-  for(const [px,pz,side] of tables){
-    const ry=TABLE_ROT(side);
+  for(const [px,pz,ry] of tables){
     const ux=Math.cos(ry), uz=-Math.sin(ry);       // long-axis direction in world
     const vx=-uz, vz=ux;                            // across-table direction
     place(topIM,ti,px,TH-TT/2,pz,ry);
