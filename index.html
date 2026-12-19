@@ -448,14 +448,11 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
   // light bouncing off the bright dance floor back up onto the kosha/flowers
   const b=trussLight(new THREE.SpotLight(0xffe2d4,30,4.4,.82,.45,1.6)); b.position.set(dfC.x,.15,CY); b.target.position.set(dfC.x,4,CY); scene.add(b,b.target); FX.bounce=b; FX.dfC=dfC;
 }
-// ---------- guest tables (stone-plaster, 2.44 x 1.20 x 0.75) + walnut/boucle chairs ----------
+// ---------- guest tables (mirrored glass + gold trim, 2.44 x 1.20 x 0.75, "Table 104") + walnut/boucle chairs ----------
 {
   const r=rnd(303);
   const noiseTex=(seed,col1,col2,n)=>tex(512,512,(g,w,h)=>{g.fillStyle=col1; g.fillRect(0,0,w,h); const rr=rnd(seed);
     for(let i=0;i<n;i++){const x=rr()*w,y=rr()*h,s=1+rr()*4; g.fillStyle=rr()<.5?col2:'rgba(255,255,255,.35)'; g.globalAlpha=.25+rr()*.35; g.beginPath(); g.arc(x,y,s,0,7); g.fill();} g.globalAlpha=1;});
-  const plasterMap=noiseTex(5,'#ece6da','rgba(170,160,140,.35)',4000);
-  const plasterBump=noiseTex(6,'#808080','#303030',14000);
-  const stone=M({map:plasterMap,bumpMap:plasterBump,bumpScale:.9,roughness:.97,color:0xf2ede4});
   const walnut=M({map:tex(256,512,(g,w,h)=>{g.fillStyle='#4a2e1f'; g.fillRect(0,0,w,h); const rr=rnd(9);
       for(let i=0;i<120;i++){g.strokeStyle=`rgba(${20+rr()*30|0},${10+rr()*15|0},5,${.2+rr()*.3})`; g.lineWidth=1+rr()*2.5; const x=rr()*w; g.beginPath(); g.moveTo(x,0); g.bezierCurveTo(x+rr()*20-10,h*.3,x+rr()*20-10,h*.7,x+rr()*10-5,h); g.stroke();}}),roughness:.55,color:0xffffff});
   const boucleBump=noiseTex(12,'#909090','#404040',20000);
@@ -466,17 +463,21 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
   const BOT=[[240,2901],[619,2941],[1086,2936],[1502,2759],[536,2605],[933,2664],[240,2482],[1331,2469],[847,2323],[536,2186],[1249,2135],[241,2060]];
   const tables=[...TOP.map(p=>[p[0]/100,p[1]/100,1]),...BOT.map(p=>[p[0]/100,p[1]/100,-1])];
 
-  // table geometry
+  // table geometry -- mirrored glass top + gold trim edge, tapered mirrored/gold legs
+  // (replaces the earlier stone-plaster table per the client's reference photo, "Table 104")
   const TL=2.44, TW=1.20, TH=.75, TT=.085;
   const topGeo=new THREE.BoxGeometry(TL,TT,TW,1,1,1);
-  const chiselBump=tex(512,128,(g,w,h)=>{g.fillStyle='#808080'; g.fillRect(0,0,w,h); const rr=rnd(41);
-    for(let i=0;i<900;i++){const x=rr()*w,y=rr()*h,s=3+rr()*10; const v=60+rr()*140|0; g.fillStyle=`rgb(${v},${v},${v})`; g.beginPath(); g.moveTo(x,y); g.lineTo(x+s,y+rr()*s-s/2); g.lineTo(x+rr()*s,y+s); g.closePath(); g.fill();}});
-  const edgeMat=M({map:plasterMap,bumpMap:chiselBump,bumpScale:6,roughness:.98,color:0xece6db});
-  const topMat=M({map:plasterMap,bumpMap:plasterBump,bumpScale:.35,roughness:.9,color:0xf1ece3});
-  const topMats=[edgeMat,edgeMat,topMat,edgeMat,edgeMat,edgeMat];
-  const legGeo=(()=>{const g=new THREE.BoxGeometry(.28,TH-TT,.86,1,1,1); const p=g.attributes.position;
-    for(let i=0;i<p.count;i++){ if(p.getY(i)<0) p.setX(i,p.getX(i)*.72); } g.computeVertexNormals(); return g;})();
-  const topIM=new THREE.InstancedMesh(topGeo,topMats,tables.length), legIM=new THREE.InstancedMesh(legGeo,stone,tables.length*2);
+  const tablePmrem=new THREE.PMREMGenerator(renderer); const tableEnv=tablePmrem.fromScene(new RoomEnvironment(),.04).texture;
+  const goldTrim=new THREE.MeshPhysicalMaterial({color:0xcda446,metalness:1,roughness:.22,envMap:tableEnv,envMapIntensity:1.2,clearcoat:.6,clearcoatRoughness:.15});
+  const glassTop=new THREE.MeshPhysicalMaterial({color:0x202226,metalness:.08,roughness:.07,envMap:tableEnv,envMapIntensity:1.3,clearcoat:1,clearcoatRoughness:.05});
+  const glassBottom=new THREE.MeshPhysicalMaterial({color:0x17181b,metalness:.08,roughness:.2,envMap:tableEnv,envMapIntensity:.6});
+  const topMats=[goldTrim,goldTrim,glassTop,glassBottom,goldTrim,goldTrim];
+  const legGeo=(()=>{const g=new THREE.BoxGeometry(.11,TH-TT,.11,1,1,1); const p=g.attributes.position;
+    for(let i=0;i<p.count;i++){ if(p.getY(i)<0) p.setX(i,p.getX(i)*.6), p.setZ(i,p.getZ(i)*.6); } g.computeVertexNormals(); return g;})();
+  const legMat=new THREE.MeshPhysicalMaterial({color:0x26282c,metalness:.12,roughness:.1,envMap:tableEnv,envMapIntensity:1.2,clearcoat:1,clearcoatRoughness:.08});
+  const legBandG=new THREE.BoxGeometry(.118,.02,.118);
+  const topIM=new THREE.InstancedMesh(topGeo,topMats,tables.length), legIM=new THREE.InstancedMesh(legGeo,legMat,tables.length*4), legBandIM=new THREE.InstancedMesh(legBandG,goldTrim,tables.length*4);
+  scene.add(legBandIM);
   const m4=new THREE.Matrix4(), q=new THREE.Quaternion(), e=new THREE.Euler(), v3=new THREE.Vector3(), one=new THREE.Vector3(1,1,1);
   const place=(im,i,x,y,z,ry,rz=0)=>{e.set(0,ry,rz,'YXZ'); q.setFromEuler(e); m4.compose(v3.set(x,y,z),q,one); im.setMatrixAt(i,m4);};
 
@@ -499,9 +500,13 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
     const ux=Math.cos(ry), uz=-Math.sin(ry);       // long-axis direction in world
     const vx=-uz, vz=ux;                            // across-table direction
     place(topIM,ti,px,TH-TT/2,pz,ry);
-    for(const [k,s] of [[0,-.72],[1,.72]]){
-      const tilt = k===1? .16:0;                    // second leg leans like the reference table
-      place(legIM,ti*2+k,px+ux*s,(TH-TT)/2,pz+uz*s,ry,tilt*(s>0?1:-1));
+    // 4 straight tapered legs, one at each corner, matching the reference table
+    let lk=0;
+    for(const su of [-1,1]) for(const sv of [-1,1]){
+      const lx=px+ux*su*(TL/2-.14)+vx*sv*(TW/2-.14), lz=pz+uz*su*(TL/2-.14)+vz*sv*(TW/2-.14);
+      place(legIM,ti*4+lk,lx,(TH-TT)/2,lz,ry);
+      place(legBandIM,ti*4+lk,lx,TH-TT-.12,lz,ry);
+      lk++;
     }
     // 4 chairs each long side + 1 each end
     for(const sv of [-1,1]) for(const su of [-.915,-.305,.305,.915]){
@@ -512,7 +517,7 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
     centres.push([px,pz,ux,uz]);
     ti++;
   }
-  topIM.instanceMatrix.needsUpdate=true; legIM.instanceMatrix.needsUpdate=true; scene.add(topIM,legIM);
+  topIM.instanceMatrix.needsUpdate=true; legIM.instanceMatrix.needsUpdate=true; legBandIM.instanceMatrix.needsUpdate=true; scene.add(topIM,legIM);
   const cm=new THREE.Matrix4(), pm=new THREE.Matrix4();
   for(const key in parts){
     const P=parts[key]; const im=new THREE.InstancedMesh(P.geo,P.mat,chairs.length);
