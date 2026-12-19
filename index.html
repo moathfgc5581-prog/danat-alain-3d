@@ -253,9 +253,11 @@ platform(stX0,stX1,CY-6.1,CY+6.1,ST_H,'stage');
 // lisan (stage lip): a separate piece flush with the stage's front edge, same height as the stage, 3.20 x 1.22
 const lisX1=stX0, lisX0=lisX1-1.22;
 platform(lisX0,lisX1,CY-1.6,CY+1.6,LIS_H,'lisan');
-// 3 steps down from the lisan to the dance floor: 2.44 m wide, each 20 cm riser x 30 cm tread (0.90 m total depth)
+// 3 steps down from the lisan to the dance floor: 2.44 m wide, each 30 cm tread (0.90 m total depth).
+// The 3rd tread's top is DF_H -- flush with the dance floor's own height -- so the stairs run
+// right up against the dance floor with no bare-carpet gap between the last riser and the floor.
 const stairX1=lisX0, stairX0=stairX1-.90;
-for(const [i,top] of [[0,.4],[1,.2]]){const sd=.30;
+for(const [i,top] of [[0,.4],[1,.2],[2,DF_H]]){const sd=.30;
   const st=new THREE.Mesh(new THREE.BoxGeometry(sd,top,2.44),[skirt,skirt,carpetTop(sd,2.44),skirt,skirt,skirt]);
   st.position.set(stairX1-sd/2-i*sd,top/2,CY); scene.add(st);}
 // dance floor: directly attached to the stairs (no runway gap), 6.10 x 8.54
