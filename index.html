@@ -654,13 +654,17 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
   const TL=2.44, TW=1.20, TH=.75, TT=.085;
   const topGeo=new THREE.BoxGeometry(TL,TT,TW,1,1,1);
   const tablePmrem=new THREE.PMREMGenerator(renderer); const tableEnv=tablePmrem.fromScene(new RoomEnvironment(),.04).texture;
-  const goldTrim=new THREE.MeshPhysicalMaterial({color:0xcda446,metalness:1,roughness:.22,envMap:tableEnv,envMapIntensity:1.2,clearcoat:.6,clearcoatRoughness:.15});
-  const glassTop=new THREE.MeshPhysicalMaterial({color:0x202226,metalness:.08,roughness:.07,envMap:tableEnv,envMapIntensity:1.3,clearcoat:1,clearcoatRoughness:.05});
+  const goldTrim=new THREE.MeshPhysicalMaterial({color:0xcda446,metalness:1,roughness:.22,envMap:tableEnv,envMapIntensity:1.2,clearcoat:.6,clearcoatRoughness:.15}); goldTrim.userData.keep=true;
+  // smoky mirrored-glass top. Its reflections come from a cube map of THIS hall captured once at table height
+  // after the scene is built (see 'table reflections' near the end) -- the generic RoomEnvironment it used before
+  // was additionally dimmed x0.12 by the lights-off pass, so the 'mirror' rendered as flat matte black.
+  const glassTop=new THREE.MeshPhysicalMaterial({color:0x9c968c,metalness:1,roughness:.045,envMap:tableEnv,envMapIntensity:1,clearcoat:1,clearcoatRoughness:.03});
+  glassTop.userData.keep=true; scene.userData.hallReflect=[glassTop];
   const glassBottom=new THREE.MeshPhysicalMaterial({color:0x17181b,metalness:.08,roughness:.2,envMap:tableEnv,envMapIntensity:.6});
   const topMats=[goldTrim,goldTrim,glassTop,glassBottom,goldTrim,goldTrim];
   const legGeo=(()=>{const g=new THREE.BoxGeometry(.11,TH-TT,.11,1,1,1); const p=g.attributes.position;
     for(let i=0;i<p.count;i++){ if(p.getY(i)<0) p.setX(i,p.getX(i)*.6), p.setZ(i,p.getZ(i)*.6); } g.computeVertexNormals(); return g;})();
-  const legMat=new THREE.MeshPhysicalMaterial({color:0x26282c,metalness:.12,roughness:.1,envMap:tableEnv,envMapIntensity:1.2,clearcoat:1,clearcoatRoughness:.08});
+  const legMat=new THREE.MeshPhysicalMaterial({color:0x8a857c,metalness:1,roughness:.08,envMap:tableEnv,envMapIntensity:1,clearcoat:1,clearcoatRoughness:.08}); legMat.userData.keep=true; scene.userData.hallReflect.push(legMat);
   const legBandG=new THREE.BoxGeometry(.118,.02,.118);
   const topIM=new THREE.InstancedMesh(topGeo,topMats,tables.length), legIM=new THREE.InstancedMesh(legGeo,legMat,tables.length*4), legBandIM=new THREE.InstancedMesh(legBandG,goldTrim,tables.length*4);
   scene.add(legBandIM);
@@ -719,7 +723,7 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
     const lathe=(pts,seg=40)=>new THREE.LatheGeometry(pts.map(([a,b])=>new THREE.Vector2(a,b)),seg);
     const chargerG=lathe([[0,0],[.13,0],[.15,.008],[.158,.016],[.16,.018],[0.001,.004]]);
     const plateG=lathe([[0,0],[.1,0],[.125,.01],[.135,.018],[.137,.02],[0.001,.006]]);
-    const napkinG=new THREE.CylinderGeometry(.03,.03,.21,32,6); {const p=napkinG.attributes.position;
+    const napkinG=new THREE.CylinderGeometry(.019,.019,.13,32,6); /* ~60% of the earlier roll, which read oversized */ {const p=napkinG.attributes.position;
       for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i); const a=Math.atan2(z,x); const k=1+.025*Math.sin(a*7+y*25)+.015*Math.sin(a*3); p.setXYZ(i,x*k,y,z*k*.8);} napkinG.computeVertexNormals(); napkinG.rotateZ(Math.PI/2);}
     const foldTex=tex(256,64,(g,w,h)=>{g.fillStyle='#f5f3ee'; g.fillRect(0,0,w,h); for(let x=0;x<w;x+=9){g.fillStyle=`rgba(200,195,185,${.15+Math.random()*.2})`; g.fillRect(x,0,2,h);}});
     const linenW=M({map:foldTex,color:0xffffff,roughness:.95});
@@ -747,7 +751,7 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
       const px=cx+fx*d, pz=cz+fz*d; const rxv=-fz, rzv=fx;               // right vector of the guest
       const yaw=Math.atan2(fx,fz);
       put(iCh,px,Y,pz,yaw); put(iPl,px,Y+.018,pz,yaw);
-      put(iNap,px,Y+.062,pz,yaw);                                         // roll lies across the plate
+      put(iNap,px,Y+.045,pz,yaw);                                         // roll lies across the plate
       put(iTum,px+fx*.19+rxv*.1,Y,pz+fz*.19+rzv*.1); put(iTR,px+fx*.19+rxv*.1,Y,pz+fz*.19+rzv*.1);
       put(iWine,px+fx*.15+rxv*.2,Y,pz+fz*.15+rzv*.2); put(iWR,px+fx*.15+rxv*.2,Y,pz+fz*.15+rzv*.2);
       put(iSpoon,px+rxv*.215,Y,pz+rzv*.215,yaw);
@@ -762,13 +766,14 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
     const unitGlassG=lathe([[.001,0],[.045,0],[.045,1],[.043,1],[.043,.012],[.001,.012]],24);   // thin open tube, unit height
     const unitCandleG=(()=>{const g=new THREE.CylinderGeometry(.034,.034,1,20); g.translate(0,.5,0); return g;})();
     const flameG=new THREE.SphereGeometry(.011,8,6); flameG.scale(1,2.0,1);
-    const flameM=new THREE.MeshBasicMaterial({color:0xffdca0}); flameM.userData.keep=true;
+    const flameM=new THREE.MeshBasicMaterial({color:0xffe9b8}); flameM.userData.keep=true;
     const haloTex=tex(64,64,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2); gr.addColorStop(0,'rgba(255,215,150,.85)'); gr.addColorStop(1,'rgba(255,190,100,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h);});
     // candle glows: ONE additive point cloud for every candle in the hall (was ~600 separate Sprites = ~600 draw calls)
-    const haloM=new THREE.PointsMaterial({map:haloTex,size:.14,sizeAttenuation:true,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}); haloM.userData.keep=true;
+    const haloM=new THREE.PointsMaterial({map:haloTex,size:.16,sizeAttenuation:true,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}); haloM.userData.keep=true;
     const haloPts=[];
-    const candleM=M({color:0xf2ece0,roughness:.42});
-    const iGlass=mk(unitGlassG,glassM,NC*CPT), iCandle=mk(unitCandleG,candleM,NC*CPT), iFlame=mk(flameG,flameM,NC*CPT);
+    const candleM=M({color:0xf2e6d2,roughness:.5,emissive:0xffa24a,emissiveIntensity:.55}); candleM.userData.keep=true;   // wax lit from within by its flame
+    const hurricaneM=glassM.clone(); hurricaneM.opacity=.08; hurricaneM.userData.keep=true;   // clearer than the drinking glasses so the candle inside shows
+    const iGlass=mk(unitGlassG,hurricaneM,NC*CPT), iCandle=mk(unitCandleG,candleM,NC*CPT), iFlame=mk(flameG,flameM,NC*CPT);
     // a handful of positions per table hold a single white carnation instead of a candle
     const bloomG=new THREE.IcosahedronGeometry(1,4); {const p=bloomG.attributes.position; const vv=new THREE.Vector3();
       for(let i=0;i<p.count;i++){vv.fromBufferAttribute(p,i); const a=Math.atan2(vv.z,vv.x); vv.multiplyScalar(1+.14*Math.abs(Math.sin(a*9+vv.y*6))+.05*Math.sin(vv.y*20)); p.setXYZ(i,vv.x,vv.y*.62,vv.z);} bloomG.computeVertexNormals();}
@@ -796,9 +801,11 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
           put(iBloom,x,Y+h*.78,z,r()*6,(r()-.5)*.3,(r()-.5)*.3,sc,sc,sc);
           for(let lf=0;lf<2;lf++) put(iLeaf,x+(r()-.5)*.02,Y+h*.45+r()*.08,z+(r()-.5)*.02,r()*6,(r()-.5)*.6,.3,.026,.026,.026);
         } else {
-          put(iCandle,x,Y,z,0,0,0,1,h*.92,1);
-          put(iFlame,x,Y+h*.93,z);
-          haloPts.push(x,Y+h*.95,z);
+          // a short pillar sitting low inside the tall clear glass (was a solid white tube filling 92% of it)
+          const ch=.06+r()*.05;
+          put(iCandle,x,Y+.012,z,0,0,0,.82,ch,.82);
+          put(iFlame,x,Y+.012+ch+.017,z);
+          haloPts.push(x,Y+.012+ch+.02,z);
         }
       }
     }
@@ -812,6 +819,13 @@ const ceilStart=scene.children.length;
 const soffitMat=M({color:0xf4e8cc,roughness:.9,side:THREE.DoubleSide});
 function plane(w,d,mat,x,y,z){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),mat); m.rotation.x=Math.PI/2; m.position.set(x,y,z); scene.add(m); return m;}
 plane(SOF,L,soffitMat,SOF/2,HS,L/2); plane(SOF,L,soffitMat,W-SOF/2,HS,L/2);
+    { // candlelight pooling on the mirrored top along each centrepiece (one instanced additive decal per table)
+      const poolT=tex(256,64,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2); gr.addColorStop(0,'rgba(255,190,110,.55)'); gr.addColorStop(.6,'rgba(255,170,90,.18)'); gr.addColorStop(1,'rgba(255,160,80,0)'); g.fillStyle=gr; g.save(); g.scale(1,h/w*4); g.fillRect(0,0,w,w); g.restore();});
+      const poolM=new THREE.MeshBasicMaterial({map:poolT,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}); poolM.userData.keep=true;
+      const poolG=new THREE.PlaneGeometry(1.95,.62); poolG.rotateX(-Math.PI/2);
+      const iPool=new THREE.InstancedMesh(poolG,poolM,centres.length);
+      centres.forEach(([cx,cz,ux,uz],i)=>{ e.set(0,Math.atan2(-uz,ux),0); q.setFromEuler(e); m4.compose(v3.set(cx,Y+.003,cz),q,new THREE.Vector3(1,1,1)); iPool.setMatrixAt(i,m4); });
+      scene.add(iPool); }
 plane(W-2*SOF,SOF,soffitMat,W/2,HS,SOF/2); plane(W-2*SOF,SOF,soffitMat,W/2,HS,L-SOF/2);
 // soffit edge fascia
 const fasciaMat=M({color:0xe9dab6,roughness:.7});
@@ -996,3 +1010,10 @@ window.__ready=true;
 </script>
 </body>
 </html>
+// ---------- table reflections: capture the finished hall once from table height (tables never move) ----------
+{
+  const rt=new THREE.WebGLCubeRenderTarget(256,{type:THREE.HalfFloatType}); const cc=new THREE.CubeCamera(.15,60,rt);
+  cc.position.set(W*.5,.95,L*.5); scene.add(cc); cc.update(renderer,scene); scene.remove(cc);
+  const env=new THREE.PMREMGenerator(renderer).fromCubemap(rt.texture).texture;
+  for(const m of (scene.userData.hallReflect||[])){ m.envMap=env; m.envMapIntensity=1.6; m.needsUpdate=true; }
+}
