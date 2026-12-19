@@ -565,52 +565,52 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
       put(iKn,px+rxv*.19,Y+.003,pz+rzv*.19,yaw); put(iFk,px-rxv*.19,Y+.003,pz-rzv*.19,yaw);
       put(iFav,px-rxv*.2+fx*.17,Y+.02,pz-rzv*.2+fz*.17,yaw); put(iBow,px-rxv*.2+fx*.17,Y+.02,pz-rzv*.2+fz*.17,yaw);
     }
-    // centrepieces along the table axis
+    // centrepieces along the table axis -- client's approved "Table 104" look: a dense skyline
+    // cluster of varying-height glass pillar-candles (LED, warm glow) with a few white carnations
+    // tucked in among them, replacing the earlier vase/floating-candle/favour-box design
     const NC=centres.length;
-    const vaseG=lathe([[.045,0],[.045,.2],[.043,.2],[.043,.004]],24);
-    const waterG=new THREE.CylinderGeometry(.041,.041,.11,20);
-    const waterM=new THREE.MeshPhysicalMaterial({color:0xdfeeea,roughness:.02,transparent:true,opacity:.22,depthWrite:false,envMap:envTex,envMapIntensity:1,clearcoat:1});
-    const hurrG=lathe([[.05,0],[.05,.24],[.048,.24],[.048,.004]],28);
-    const tealG=new THREE.CylinderGeometry(.03,.03,.02,16);
-    const flameG=new THREE.SphereGeometry(.012,8,6); flameG.scale(1,2.2,1);
-    const flameM=new THREE.MeshBasicMaterial({color:0xffc865}); flameM.userData.keep=true;
-    const haloTex=tex(64,64,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2); gr.addColorStop(0,'rgba(255,200,120,.9)'); gr.addColorStop(1,'rgba(255,170,80,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h);});
+    const CPT=24;                                    // candle+rose positions per table
+    const unitGlassG=lathe([[.001,0],[.045,0],[.045,1],[.043,1],[.043,.012],[.001,.012]],24);   // thin open tube, unit height
+    const unitCandleG=(()=>{const g=new THREE.CylinderGeometry(.034,.034,1,20); g.translate(0,.5,0); return g;})();
+    const flameG=new THREE.SphereGeometry(.011,8,6); flameG.scale(1,2.0,1);
+    const flameM=new THREE.MeshBasicMaterial({color:0xffdca0}); flameM.userData.keep=true;
+    const haloTex=tex(64,64,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2); gr.addColorStop(0,'rgba(255,215,150,.85)'); gr.addColorStop(1,'rgba(255,190,100,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h);});
     const haloM=new THREE.SpriteMaterial({map:haloTex,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}); haloM.userData.keep=true;
-    const boxG=new RoundedBoxGeometry(.1,.1,.1,2,.006);
-    const boxTex=tex(256,256,(g,w,h)=>{g.fillStyle='#e9cbbd'; g.fillRect(0,0,w,h); const rr=rnd(17); for(let i=0;i<3000;i++){g.fillStyle=`rgba(255,255,255,${rr()*.08})`; g.fillRect(rr()*w,rr()*h,2,2);}
-      g.strokeStyle='#7a5040'; g.lineWidth=5; g.lineCap='round'; g.beginPath(); g.moveTo(70,140); g.bezierCurveTo(100,100,130,170,160,120); g.bezierCurveTo(175,95,190,130,200,110); g.stroke();
-      g.beginPath(); g.moveTo(110,95); g.lineTo(112,150); g.stroke(); g.beginPath(); g.arc(150,165,4,0,7); g.stroke(); g.lineWidth=2; g.beginPath(); g.moveTo(95,185); g.lineTo(165,185); g.stroke();});
-    const boxM=M({map:boxTex,roughness:.85});
-    const iVase=mk(vaseG,glassM,NC*2), iWat=mk(waterG,waterM,NC*2), iHur=mk(hurrG,glassM,NC*2), iWat2=mk(waterG,waterM,NC*2);
-    const iTeal=mk(tealG,M({color:0xffffff,roughness:.6}),NC*2), iFlame=mk(flameG,flameM,NC*2), iBox=mk(boxG,boxM,NC*2);
-    // flowers: peach/pink blooms + leaves + stems
+    const candleM=M({color:0xf2ece0,roughness:.42});
+    const iGlass=mk(unitGlassG,glassM,NC*CPT), iCandle=mk(unitCandleG,candleM,NC*CPT), iFlame=mk(flameG,flameM,NC*CPT);
+    // a handful of positions per table hold a single white carnation instead of a candle
     const bloomG=new THREE.IcosahedronGeometry(1,4); {const p=bloomG.attributes.position; const vv=new THREE.Vector3();
       for(let i=0;i<p.count;i++){vv.fromBufferAttribute(p,i); const a=Math.atan2(vv.z,vv.x); vv.multiplyScalar(1+.14*Math.abs(Math.sin(a*9+vv.y*6))+.05*Math.sin(vv.y*20)); p.setXYZ(i,vv.x,vv.y*.62,vv.z);} bloomG.computeVertexNormals();}
-    const iBloom=mk(bloomG,M({color:0xffffff,roughness:.85}),NC*2*26);
-    const leafG=new THREE.SphereGeometry(1,8,6); leafG.scale(.35,.06,1);
-    const iLeaf=mk(leafG,M({color:0x4f6a3a,roughness:.8}),NC*2*12);
-    const stemG=new THREE.CylinderGeometry(.003,.003,.26,5);
-    const iStem=mk(stemG,M({color:0x5b7a40,roughness:.8}),NC*2*10);
-    const pal=[0xf0b39c,0xe9a3a0,0xf3c6ad,0xe58f8f,0xf6d2c0,0xd98a96].map(c=>new THREE.Color(c));
+    const roseM=M({color:0xfbfaf6,roughness:.75});
+    const leafG=new THREE.SphereGeometry(1,8,6); leafG.scale(.3,.05,.9);
+    const iBloom=mk(bloomG,roseM,NC*CPT*3), iLeaf=mk(leafG,M({color:0x4f6a3a,roughness:.8}),NC*CPT*2);
+    const stemG=new THREE.CylinderGeometry(.0028,.0028,1,5);
+    const iStem=mk(stemG,M({color:0x5b7a40,roughness:.8}),NC*CPT);
+    const HEIGHTS=[.16,.21,.26,.30,.34,.38,.43];      // skyline variety, matching the reference photo
     for(const [cx,cz,ux,uz] of centres){
-      for(const s of [-1,1]){
-        // vase with flowers
-        let x=cx+ux*s*.78, z=cz+uz*s*.78;
-        put(iVase,x,Y,z); put(iWat,x,Y+.055,z);
-        for(let k=0;k<10;k++){const a=r()*6.28, rr=r()*.025; put(iStem,x+Math.cos(a)*rr,Y+.13,z+Math.sin(a)*rr,0,(r()-.5)*.25,(r()-.5)*.25);}
-        for(let k=0;k<26;k++){const a=r()*6.28, rr=.01+r()*.08, h=Y+.22+r()*.13-rr*.5; const sc=.014+r()*.016;
-          put(iBloom,x+Math.cos(a)*rr,h,z+Math.sin(a)*rr,r()*6,(r()-.5)*.6,(r()-.5)*.6,sc,sc,sc,pal[(r()*pal.length)|0]);}
-        for(let k=0;k<12;k++){const a=r()*6.28; put(iLeaf,x+Math.cos(a)*.055,Y+.19+r()*.1,z+Math.sin(a)*.055,a,(r()-.5)*.8,.4,.028,.028,.028);}
-        // floating candle in hurricane glass
-        x=cx+ux*s*.36; z=cz+uz*s*.36;
-        put(iHur,x,Y,z); put(iWat2,x,Y+.055,z); put(iTeal,x,Y+.115,z); put(iFlame,x,Y+.145,z);
-        const halo=new THREE.Sprite(haloM); halo.scale.set(.16,.16,1); halo.position.set(x,Y+.15,z); scene.add(halo);
-        // blush favour box
-        x=cx+ux*s*.05+(-uz)*(s*.08); z=cz+uz*s*.05+(ux)*(s*.08);
-        put(iBox,x,Y+.05,z,Math.atan2(ux,uz)+.3*s);
+      const vx=-uz, vz=ux;                                            // across-table direction
+      const span=1.55;                                                // cluster length along the table axis
+      for(let k=0;k<CPT;k++){
+        const t=(k/(CPT-1))-.5;                                       // -0.5..0.5 along the cluster
+        const along=t*span + (r()-.5)*.05;
+        const row=(k%2===0)? -1:1;                                    // two loosely packed rows
+        const across=row*(.035+r()*.025) + (r()-.5)*.02;
+        const x=cx+ux*along+vx*across, z=cz+uz*along+vz*across;
+        const isRose = (k%5===2);                                     // roughly 1 in 5 is a carnation, not a candle
+        const h=HEIGHTS[(r()*HEIGHTS.length)|0];
+        put(iGlass,x,Y,z,0,0,0,1,h,1);
+        if(isRose){
+          put(iStem,x,Y+.01,z,0,0,0,1,h*.85,1);
+          const sc=.016+r()*.008;
+          put(iBloom,x,Y+h*.78,z,r()*6,(r()-.5)*.3,(r()-.5)*.3,sc,sc,sc);
+          for(let lf=0;lf<2;lf++) put(iLeaf,x+(r()-.5)*.02,Y+h*.45+r()*.08,z+(r()-.5)*.02,r()*6,(r()-.5)*.6,.3,.026,.026,.026);
+        } else {
+          put(iCandle,x,Y,z,0,0,0,1,h*.92,1);
+          put(iFlame,x,Y+h*.93,z);
+          const halo=new THREE.Sprite(haloM); halo.scale.set(.14,.14,1); halo.position.set(x,Y+h*.95,z); scene.add(halo);
+        }
       }
     }
-    for(const im of [iBloom]) im.instanceColor.needsUpdate=true;
   }
   window.__chairs=chairs.length;
 }
