@@ -296,7 +296,9 @@ platform(dfX0,rwX0,CY-3.05,CY+3.05,DF_H,'dance floor');
     // Z=height above the stage surface (0 at the base) -- exported with +Y Up, so after load that
     // becomes glTF X=depth, Y=height, Z=width, which already matches this scene's own (X,Y,Z) exactly.
     koshaModel.position.set(stX1,SURF,CY);
-    koshaModel.traverse(o=>{ if(o.isMesh){ o.castShadow=o.receiveShadow=true; }});
+    // shadows only on the big pieces (panels, sofa) -- casting/receiving shadows on every one of the
+    // ~1900 small flower instances is what made this scene unusably slow to render
+    koshaModel.traverse(o=>{ if(o.isMesh){ const big=/^(Kosha_Panel_|BrideSofa)/.test(o.name); o.castShadow=big; o.receiveShadow=big; }});
     kosha.add(koshaModel);
   } catch(e){ console.warn('kosha model failed to load, falling back to a plain gold wall', e);
     kosha.add(new THREE.Mesh(new THREE.BoxGeometry(.1,4,totalW), M({color:0xc9a24a,metalness:.9,roughness:.3})).translateX(stX1-.3).translateY(SURF+2).translateZ(CY));
