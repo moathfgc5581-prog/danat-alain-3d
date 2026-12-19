@@ -296,12 +296,160 @@ platform(dfX0,rwX0,CY-3.05,CY+3.05,DF_H,'dance floor');
     // Z=height above the stage surface (0 at the base) -- exported with +Y Up, so after load that
     // becomes glTF X=depth, Y=height, Z=width, which already matches this scene's own (X,Y,Z) exactly.
     koshaModel.position.set(stX1,SURF,CY);
-    // shadows only on the big pieces (panels, sofa) -- casting/receiving shadows on every one of the
-    // ~1900 small flower instances is what made this scene unusably slow to render
-    koshaModel.traverse(o=>{ if(o.isMesh){ const big=/^(Kosha_Panel_|BrideSofa)/.test(o.name); o.castShadow=big; o.receiveShadow=big; }});
+    // --- pull the flower head templates out of the glTF, then drop its ~2000 loose bloom/leaf nodes
+    // (each one was its own draw call). The floral mass is rebuilt below as a handful of InstancedMeshes.
+    const tmpl={};
+    const drop=[];
+    koshaModel.traverse(o=>{
+      if(/^(Bloom_|Leaf_)/.test(o.name)){ drop.push(o);
+        const meshes=o.isMesh?[o]:o.children.filter(c=>c.isMesh);
+        const key=meshes[0]&&meshes[0].geometry.uuid;
+        if(key && !tmpl[key]) tmpl[key]={parts:meshes.map(m=>({geo:m.geometry,mat:m.material})), name:o.name};
+      }
+    });
+    drop.forEach(o=>o.parent.remove(o));
+    const roseT=Object.values(tmpl).find(t=>t.parts.some(p=>/Rose Petals/.test(p.mat.name)));
+    const carnT=Object.values(tmpl).find(t=>t.parts.some(p=>/Carnation Petals/.test(p.mat.name)));
+    const sofaOld=[];
+    koshaModel.traverse(o=>{ if(o.isMesh){ const big=/^(Kosha_Panel_|BrideSofa)/.test(o.name); o.castShadow=big; o.receiveShadow=big;
+      if(o.material && o.material.name==='GoldLeaf'){
+        // the Blender panels were exported with NO texture coordinates (the leaf was mapped by generated coords),
+        // so the gold-leaf photo never showed: give each panel face continuous UVs in metres across the whole wall
+        const g=o.geometry, p=g.attributes.position, uv=new Float32Array(p.count*2);
+        for(let i=0;i<p.count;i++){ uv[i*2]=(p.getZ(i)+o.position.z)/2.6+.37; uv[i*2+1]=(p.getY(i)+o.position.y)/1.46+.21; }
+        g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+        if(!o.material.userData.fixed) fixGold(o.material);
+      }
+    }
+    if(/^BrideSofa/.test(o.name)) sofaOld.push(o); });
+    sofaOld.forEach(o=>o.parent && o.parent.remove(o));   // replaced by the full-size curved sofa built below
     kosha.add(koshaModel);
+    buildFloralMass(roseT,carnT);
   } catch(e){ console.warn('kosha model failed to load, falling back to a plain gold wall', e);
     kosha.add(new THREE.Mesh(new THREE.BoxGeometry(.1,4,totalW), M({color:0xc9a24a,metalness:.9,roughness:.3})).translateX(stX1-.3).translateY(SURF+2).translateZ(CY));
+  }
+
+  // --- gold leaf: the photographed leaf texture was a saturated orange-yellow and the metal had no
+  // environment to reflect, so under the warm up-lights it rendered as flat orange. Pull the texture toward
+  // the paler burnished champagne-gold of the reference and give the metal a warm room to reflect.
+  function fixGold(mat){
+    mat.userData.fixed=true; mat.userData.keep=true;
+    const img=mat.map&&mat.map.image;
+    if(img){ const c=document.createElement('canvas'); const s=Math.min(1,2048/img.width); c.width=img.width*s|0; c.height=img.height*s|0;
+      const g=c.getContext('2d'); g.drawImage(img,0,0,c.width,c.height); const d=g.getImageData(0,0,c.width,c.height), a=d.data;
+      for(let i=0;i<a.length;i+=4){ const r=a[i],gg=a[i+1],b=a[i+2], l=.3*r+.59*gg+.11*b;
+        // 45% toward luminance, then tint to a champagne gold (r 1.0, g .86, b .62 of luminance)
+        let nr=r*.55+l*.45*1.06, ng=gg*.55+l*.45*.90, nb=b*.55+l*.45*.62;
+        a[i]=Math.min(255,nr*1.02); a[i+1]=Math.min(255,ng*1.0); a[i+2]=Math.min(255,nb*1.05);}
+      g.putImageData(d,0,0); const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.flipY=mat.map.flipY;
+      t.wrapS=mat.map.wrapS; t.wrapT=mat.map.wrapT; t.repeat.copy(mat.map.repeat); t.offset.copy(mat.map.offset); t.anisotropy=8; t.channel=0; t.wrapS=t.wrapT=THREE.MirroredRepeatWrapping; /* leaf photo isn't seamless: mirroring hides tile seams */ mat.map=t; }
+    const pm=new THREE.PMREMGenerator(renderer); mat.envMap=pm.fromScene(new RoomEnvironment(),.04).texture;
+    mat.envMapIntensity=.55; mat.metalness=.72; mat.roughness=.42; mat.color.setRGB(1,1,1); mat.needsUpdate=true;
+  }
+
+  // --- the floral mass: a union of soft ellipsoid "clumps" laid out to match the reference photo
+  // (tall cascades against panels B/F, a long low mound running to the outer ends and spilling past them,
+  // two floor arrangements flanking the steps). Each clump gets a cream core (so nothing is see-through)
+  // and its outer surface is packed with real rose/carnation heads as instanced meshes.
+  // kosha-local coords: x = depth (0 = stage back edge, negative toward the hall), y = height above stage top,
+  // z = along the panels (0 = centre). Values for the +z side; mirrored for -z.
+  function buildFloralMass(roseT,carnT){
+    const rr=rnd(4242);
+    const LOWEND=matchMedia('(pointer:coarse)').matches || Math.min(innerWidth,innerHeight)<700;
+    const C=[ // [x, y, z, rx, ry, rz]
+      // long base mound hugging the panels from the sofa out to the end
+      [-.62,.10, 2.15,.55,.62,.42], [-.58,.05, 3.0,.72,.70,.62], [-.55,.05, 4.0,.80,.66,.70], [-.55,.02, 5.0,.80,.60,.70], [-.62,.0, 5.9,.72,.48,.62],
+      // spill past the outer panel end and down the stage front corner
+      [-.95,.0, 6.45,.55,.32,.45], [-1.45,.0, 5.5,.45,.30,.55], [-1.30,.0, 3.4,.40,.28,.55],
+      // fuller middle body
+      [-.62,.70, 2.55,.50,.62,.48], [-.55,.80, 3.45,.58,.72,.58], [-.48,.70, 4.45,.55,.62,.58],
+      // the tall cascade climbing panel B and the inner edge of panel A
+      [-.40,1.45, 2.85,.42,.62,.42], [-.32,2.05, 3.10,.34,.55,.36], [-.26,2.55, 3.35,.26,.45,.30], [-.22,2.95, 3.55,.18,.32,.22],
+      [-.38,1.30, 3.85,.40,.55,.42], [-.30,1.75, 4.15,.30,.42,.30],
+      // a smaller secondary lift near the sofa
+      [-.75,1.05, 2.05,.32,.42,.30],
+    ];
+    // floor arrangements on the hall floor beside the lisan / steps (reference: masses flanking the stairs)
+    const FLOOR=[ // same format, y relative to the HALL floor
+      [-2.95,.0, 2.35,.55,.62,.55], [-2.80,.0, 3.05,.50,.55,.50], [-3.25,.0, 2.75,.42,.40,.55], [-2.90,.52, 2.60,.32,.36,.34],
+    ];
+    const clumps=[];
+    for(const s of [-1,1]){ for(const c of C) clumps.push({x:c[0],y:c[1],z:c[2]*s,rx:c[3],ry:c[4],rz:c[5],y0:0});
+                            for(const c of FLOOR) clumps.push({x:c[0],y:c[1]-SURF,z:c[2]*s,rx:c[3],ry:c[4],rz:c[5],y0:-SURF}); }
+    // panel front faces (x) by |z|, so nothing is generated hidden behind/through a panel
+    const faceX=(z)=>{const a=Math.abs(z); return a<1.6?-.95: a<1.9?-.80: a<2.2?-.80: a<3.4?-.50: a<6.0?-.10: 0;};
+    const inside=(px,py,pz,skip)=>{ for(const k of clumps){ if(k===skip) continue; const dx=(px-k.x)/k.rx, dy=(py-k.y)/k.ry, dz=(pz-k.z)/k.rz; if(dx*dx+dy*dy+dz*dz<.92) return true; } return false; };
+    // 1) cream core
+    const coreGeos=[];
+    for(const k of clumps){ const g=new THREE.IcosahedronGeometry(1,4); const p=g.attributes.position;
+      for(let i=0;i<p.count;i++){ const x=p.getX(i),y=p.getY(i),z=p.getZ(i); const n=1+.07*Math.sin(x*7+z*5)+.05*Math.sin(y*9+x*4);
+        p.setXYZ(i,x*k.rx*.9*n+k.x, Math.max(k.y0,y*k.ry*.9*n+k.y), z*k.rz*.9*n+k.z); }
+      g.computeVertexNormals(); coreGeos.push(g); }
+    // the core is textured as tightly packed hydrangea florets, so any gap between the heads still reads as flowers
+    const floretT=tex(512,512,(g,w,h)=>{ const r=rnd(31); g.fillStyle='#b8a07c'; g.fillRect(0,0,w,h);
+      for(let i=0;i<1400;i++){ const x=r()*w,y=r()*h,s=7+r()*7, v=r(); const base=v<.15?[238,214,190]:v<.4?[246,236,218]:[252,248,240];
+        for(const [ox,oy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const gr=g.createRadialGradient(x+ox*s*.5,y+oy*s*.5,0,x+ox*s*.5,y+oy*s*.5,s*.62);
+          gr.addColorStop(0,`rgba(${base},1)`); gr.addColorStop(.7,`rgba(${base.map(c=>c-28)},.9)`); gr.addColorStop(1,'rgba(150,125,95,0)'); g.fillStyle=gr;
+          g.beginPath(); g.arc(x+ox*s*.5,y+oy*s*.5,s*.62,0,7); g.fill(); }
+        g.fillStyle='rgba(200,180,140,.9)'; g.beginPath(); g.arc(x,y,1.6,0,7); g.fill(); } },[5,3]);
+    const coreM=M({map:floretT,color:0xffffff,roughness:.95}); coreM.userData.keep=true;
+    const core=new THREE.Mesh(mergeGeometries(coreGeos),coreM); core.receiveShadow=false; kosha.add(core);
+    core.position.set(stX1,SURF,CY);
+    // 2) bloom placement on the union's outer surface
+    const spots=[];
+    const BLOOM_AREA=LOWEND?.018:.0105;                  // m² of surface per head
+    for(const k of clumps){
+      // ellipsoid surface area (Knud Thomsen approximation)
+      const P=1.6075, a=k.rx,b=k.ry,c=k.rz; const area=4*Math.PI*Math.pow((Math.pow(a*b,P)+Math.pow(a*c,P)+Math.pow(b*c,P))/3,1/P);
+      const n=Math.ceil(area/BLOOM_AREA);
+      for(let i=0;i<n;i++){
+        let u=rr()*2-1, th=rr()*Math.PI*2, s=Math.sqrt(1-u*u); const dx=s*Math.cos(th), dy=u, dz=s*Math.sin(th);
+        const px=k.x+dx*k.rx, py=k.y+dy*k.ry, pz=k.z+dz*k.rz;
+        if(py<k.y0-.02) continue;
+        if(px>faceX(pz)-.03) continue;                    // behind a panel: never seen
+        if(inside(px,py,pz,k)) continue;                  // buried inside a neighbouring clump
+        const nrm=new THREE.Vector3(dx/k.rx,dy/k.ry,dz/k.rz).normalize();
+        if(py<k.y0+.03 && nrm.y<-.2) continue;
+        if(nrm.x>.6) continue;                            // faces the wall: never visible from the hall
+        spots.push({p:new THREE.Vector3(px,Math.max(k.y0+.03,py),pz),n:nrm});
+      }
+    }
+    // palette from the reference: mostly ivory/white, some cream, a few soft blush/champagne
+    const PAL=[[0xfffaf0,.38],[0xfff4e2,.22],[0xf6e7cc,.16],[0xf2dcc4,.10],[0xead2b4,.07],[0xffffff,.07]];
+    const pick=()=>{let t=rr(); for(const [c,w] of PAL){ if((t-=w)<=0) return c; } return PAL[0][0];};
+    const kinds=[{t:roseT,share:.55,sc:[1.55,2.6]},{t:carnT,share:.45,sc:[1.7,2.8]}].filter(k=>k.t);
+    const up=new THREE.Vector3(0,1,0), q=new THREE.Quaternion(), qt=new THREE.Quaternion(), m4=new THREE.Matrix4(), sv=new THREE.Vector3(), col=new THREE.Color();
+    const buckets=kinds.map(()=>[]);
+    for(const sp of spots){ let t=rr(), ki=0; for(;ki<kinds.length-1;ki++){ if((t-=kinds[ki].share)<=0) break; } buckets[ki].push(sp); }
+    kinds.forEach((kd,ki)=>{
+      const list=buckets[ki];
+      for(const part of kd.t.parts.filter(p=>/Petals/.test(p.mat.name))){   // sepals sit under the head and are never seen
+        const mat=part.mat.clone(); mat.userData.keep=true;
+        if(/Petals/.test(mat.name)){ mat.color.setRGB(1,1,1); mat.roughness=.8; mat.side=THREE.DoubleSide; }
+        const im=new THREE.InstancedMesh(part.geo,mat,list.length); im.frustumCulled=false;
+        const isPetal=/Petals/.test(mat.name);
+        const r2=rnd(91+ki);
+        list.forEach((sp,i)=>{
+          // face outward, tipped a little up toward the viewer's eye line, random twist
+          const n=sp.n.clone(); n.y+=.25; n.x-=.15; n.normalize();
+          q.setFromUnitVectors(up,n); qt.setFromAxisAngle(up,r2()*Math.PI*2); q.multiply(qt);
+          const s=kd.sc[0]+(kd.sc[1]-kd.sc[0])*r2(); sv.set(s,s,s);
+          m4.compose(sp.p.clone().addScaledVector(sp.n,-.012),q,sv); im.setMatrixAt(i,m4);
+          if(isPetal){ col.setHex(pick()); im.setColorAt(i,col); }
+        });
+        im.position.set(stX1,SURF,CY); kosha.add(im);
+      }
+    });
+    // 3) airy baby's-breath / orchid sprays above the two tall cascades (reference: wispy white tops)
+    const dotT=tex(64,64,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2); gr.addColorStop(0,'rgba(255,255,250,1)'); gr.addColorStop(.45,'rgba(255,252,240,.9)'); gr.addColorStop(1,'rgba(255,250,235,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h);});
+    const pts=[]; const r3=rnd(555);
+    for(const s of [-1,1]) for(const [cx,cy,cz,rx,ry,rz,n] of [[-.25,3.15,3.55,.22,.38,.32,900],[-.35,2.2,2.6,.25,.45,.30,500],[-.55,1.25,5.35,.3,.35,.4,400],[-.3,1.9,4.4,.2,.35,.25,350]]){
+      for(let i=0;i<(LOWEND?n/2:n);i++){ let x,y,z; do{x=r3()*2-1;y=r3()*2-1;z=r3()*2-1;}while(x*x+y*y+z*z>1);
+        const px=cx+x*rx, pz=(cz+z*rz)*s; if(px>faceX(pz)-.02) continue; pts.push(px,cy+y*ry,pz); } }
+    const pg=new THREE.BufferGeometry(); pg.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+    const pm=new THREE.PointsMaterial({map:dotT,size:.028,color:0xfff6e6,transparent:true,depthWrite:false,alphaTest:.05}); pm.userData.keep=true;
+    const cloud=new THREE.Points(pg,pm); cloud.position.set(stX1,SURF,CY); kosha.add(cloud);
+    window.__flowerCount=spots.length;
   }
 
   // warm up-lights in the gaps between panels (the stepped depth + backlight look from the reference photo)
@@ -309,7 +457,7 @@ platform(dfX0,rwX0,CY-3.05,CY+3.05,DF_H,'dance floor');
     const zc=(panelZ[i]+panelZ[i+1])/2;
     const depthHere=Math.max(PANELS[i].depth,PANELS[i+1].depth);
     const lx=stX1-depthHere-.15;
-    const pl=keepLight(new THREE.PointLight(0xffb15c,14,5.5,1.7)); pl.position.set(lx,SURF+.35,zc); kosha.add(pl);
+    const pl=keepLight(new THREE.PointLight(0xffc98a,10,5.5,1.7)); pl.position.set(lx,SURF+.35,zc); kosha.add(pl);
   }
   // one broad warm spot grazing the tall centre panel, like the ceiling spot in the reference photo
   { const sp=keepLight(new THREE.SpotLight(0xffd9a0,38,11,.55,.7,1.3)); sp.position.set(stX1-1.2,SURF+6.0,CY); sp.target.position.set(stX1-PANELS[3].depth,SURF+PANELS[3].h*.8,CY); kosha.add(sp,sp.target); }
@@ -325,21 +473,34 @@ platform(dfX0,rwX0,CY-3.05,CY+3.05,DF_H,'dance floor');
   // ===== 3. (now part of kosha.glb) two curved off-white "R5 bride sofa" units, built in Blender to
   // match the client's vendor photo, replacing the old plain box-pillow bench =====
   const dDepth=PANELS[3].depth; const BX=stX1-dDepth;           // front face of the centre panel
-  const lsp=keepLight(new THREE.SpotLight(0xffd29a,16,7,.7,.8,1.5)); lsp.position.set(BX-1.6,SURF+.1,CY); lsp.target.position.set(BX,SURF+1.2,CY); kosha.add(lsp,lsp.target);
-
-  // ===== 4. sculpted floor lamps with linen drum shades, tucked beside the outer flower masses =====
-  const plaster=M({color:0xe9e3d8,roughness:.95});
-  const lampPts=[]; for(let i=0;i<=20;i++){const t=i/20; lampPts.push(new THREE.Vector2(.2-.1*t+.02*Math.sin(t*Math.PI), t*1.25));}
-  const baseGeo=new THREE.LatheGeometry(lampPts,40);
-  const shadeMat=M({color:0xf7ecda,roughness:.95,emissive:0xffcf8c,emissiveIntensity:.75,side:THREE.DoubleSide,transparent:true,opacity:.97});
-  for(const sgn of [-1,1]){
-    const lz=CY+sgn*(totalW/2-.6), lx=(stX1-PANELS[0].depth)-.7;
-    put(baseGeo,plaster,lx,SURF,lz);
-    put(new THREE.CylinderGeometry(.012,.012,.25,8),M({color:0x8a8070,metalness:.6,roughness:.4}),lx,SURF+1.35,lz);
-    put(new THREE.CylinderGeometry(.22,.3,.42,40,1,true),shadeMat,lx,SURF+1.5,lz);
-    const bulb=new THREE.Mesh(new THREE.SphereGeometry(.05,12,8),new THREE.MeshBasicMaterial({color:0xfff1d0})); bulb.position.set(lx,SURF+1.42,lz); kosha.add(bulb);
-    const pl=keepLight(new THREE.PointLight(0xffcf90,5,5,1.8)); pl.position.set(lx,SURF+1.45,lz); kosha.add(pl);
+  // full-size curved bride sofa (reference: ~2.5 m off-white curved sofa, rolled arms, blush + champagne cushions, gold feet).
+  // Built from overlapping rounded segments laid on an arc whose ends curve toward the hall.
+  {
+    const fab=M({color:0xf4eee6,roughness:.92}); fab.userData.keep=true;
+    const legM=M({color:0xd8b46a,metalness:.9,roughness:.3}); legM.userData.keep=true;
+    const seatG=new RoundedBoxGeometry(.80,.30,.30,3,.08), backG=new RoundedBoxGeometry(.22,.50,.30,3,.09), armG=new RoundedBoxGeometry(.78,.50,.22,3,.10);
+    const N=13, HALF=1.22, BOW=.28, back0=BX-.10;
+    const arc=(t)=>({x:back0-BOW*t*t, z:CY+t*HALF, a:Math.atan2(2*BOW*t/HALF,1)});
+    const sofaG=new THREE.Group(); kosha.add(sofaG);
+    const add=(g,m,x,y,z,ry)=>{const o=new THREE.Mesh(g,m); o.position.set(x,y,z); o.rotation.y=ry; o.castShadow=true; o.receiveShadow=true; sofaG.add(o); return o;};
+    const rrect=(w,h,r)=>{const s=new THREE.Shape(); const x=-w/2,y=-h/2; s.moveTo(x+r,y); s.lineTo(x+w-r,y); s.quadraticCurveTo(x+w,y,x+w,y+r); s.lineTo(x+w,y+h-r); s.quadraticCurveTo(x+w,y+h,x+w-r,y+h); s.lineTo(x+r,y+h); s.quadraticCurveTo(x,y+h,x,y+h-r); s.lineTo(x,y+r); s.quadraticCurveTo(x,y,x+r,y); return s;};
+    const sweep=(d,y,w,h,r)=>{ const pts=[]; for(let i=0;i<=24;i++){ const t=-1+2*i/24, s=arc(t); pts.push(new THREE.Vector3(s.x-d*Math.cos(s.a),y,s.z+d*Math.sin(s.a))); }
+      const g=new THREE.ExtrudeGeometry(rrect(h,w,r),{steps:48,bevelEnabled:false,extrudePath:new THREE.CatmullRomCurve3(pts),curveSegments:6});  // shape x maps to the vertical binormal here, so w/h are passed swapped
+      const o=new THREE.Mesh(g,fab); o.castShadow=o.receiveShadow=true; sofaG.add(o); };
+    sweep(.44,SURF+.27,.78,.30,.10);          // seat
+    sweep(.12,SURF+.58,.22,.56,.10);          // back
+    for(const t of [-1,1]){ const s=arc(t*1.06); const cx=Math.cos(s.a), sx=Math.sin(s.a);
+      const p={x:s.x-.40*cx, z:s.z+.40*sx}; add(armG,fab,p.x,SURF+.12+.25,p.z,s.a);
+      for(const d of [.08,.74]) { const q={x:s.x-d*cx,z:s.z+d*sx}; add(new THREE.CylinderGeometry(.018,.012,.12,10),legM,q.x,SURF+.06,q.z,0); } }
+    { const s=arc(0); for(const d of [.08,.74]) add(new THREE.CylinderGeometry(.018,.012,.12,10),legM,s.x-d,SURF+.06,s.z,0); }
+    // cushions: champagne-satin outer pair, blush inner pair, leaning on the back
+    const cushG=new RoundedBoxGeometry(.14,.42,.42,3,.07);
+    for(const [t,c] of [[-.80,0xd9b98f],[-.55,0xe8c6b4],[.55,0xe8c6b4],[.80,0xd9b98f]]){ const s=arc(t);
+      const cm=M({color:c,roughness:.45,metalness:.15}); cm.userData.keep=true; const cx=Math.cos(s.a), sx=Math.sin(s.a);
+      const o=add(cushG,cm,s.x-.30*cx,SURF+.62,s.z+.30*sx,s.a); o.rotation.z=-.25; }
   }
+  const lsp=keepLight(new THREE.SpotLight(0xffd29a,9,7,.7,.9,1.5)); lsp.position.set(BX-1.9,SURF+2.2,CY); lsp.target.position.set(BX,SURF+1.2,CY); kosha.add(lsp,lsp.target);
+
 }
 const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
 // ---------- 4 T-truss towers (black truss clothing), one per hall corner, replacing the box truss over the dance floor ----------
@@ -603,7 +764,9 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
     const flameG=new THREE.SphereGeometry(.011,8,6); flameG.scale(1,2.0,1);
     const flameM=new THREE.MeshBasicMaterial({color:0xffdca0}); flameM.userData.keep=true;
     const haloTex=tex(64,64,(g,w,h)=>{const gr=g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2); gr.addColorStop(0,'rgba(255,215,150,.85)'); gr.addColorStop(1,'rgba(255,190,100,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h);});
-    const haloM=new THREE.SpriteMaterial({map:haloTex,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}); haloM.userData.keep=true;
+    // candle glows: ONE additive point cloud for every candle in the hall (was ~600 separate Sprites = ~600 draw calls)
+    const haloM=new THREE.PointsMaterial({map:haloTex,size:.14,sizeAttenuation:true,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}); haloM.userData.keep=true;
+    const haloPts=[];
     const candleM=M({color:0xf2ece0,roughness:.42});
     const iGlass=mk(unitGlassG,glassM,NC*CPT), iCandle=mk(unitCandleG,candleM,NC*CPT), iFlame=mk(flameG,flameM,NC*CPT);
     // a handful of positions per table hold a single white carnation instead of a candle
@@ -635,10 +798,11 @@ const FX={fres:[],blind:[],beam:[],wash:[],bounce:null};
         } else {
           put(iCandle,x,Y,z,0,0,0,1,h*.92,1);
           put(iFlame,x,Y+h*.93,z);
-          const halo=new THREE.Sprite(haloM); halo.scale.set(.14,.14,1); halo.position.set(x,Y+h*.95,z); scene.add(halo);
+          haloPts.push(x,Y+h*.95,z);
         }
       }
     }
+    { const hg=new THREE.BufferGeometry(); hg.setAttribute('position',new THREE.Float32BufferAttribute(haloPts,3)); scene.add(new THREE.Points(hg,haloM)); }
   }
   window.__chairs=chairs.length;
 }
@@ -803,6 +967,7 @@ const views={
   truss:{pos:[4.6,2.0,4.6],tgt:[1.1,4.3,1.1]},
   kosha:{pos:[13.8,2.3,16.17],tgt:[0,1.4,16.17]},
   koshaClose:{pos:[11.2,1.75,14.0],tgt:[17.3,1.9,16.4]},
+  koshaFront:{pos:[7.6,1.65,16.17],tgt:[17.5,1.85,16.17]},
   top:{pos:[W/2,40,L/2+0.01],tgt:[W/2,0,L/2]},
   corner:{pos:[W-3.6,3.0,L-2.6],tgt:[W*0.35,1.4,L*0.35]},
 };
@@ -826,6 +991,7 @@ renderer.setAnimationLoop((now)=>{
   if(!anim && ceil.visible===false && camera.position.y<20) ceil.visible=true;
   updateLights(now); controls.update(); renderer.render(scene,camera);
 });
+window.__stats=()=>({calls:renderer.info.render.calls,tris:renderer.info.render.triangles,flowers:window.__flowerCount});
 window.__ready=true;
 </script>
 </body>
